@@ -1,0 +1,3 @@
+{% extends "base.html" %}
+{% block title %}{{ c.name if c else 'Commande' }}{% endblock %}
+{% block main %}<div id="live">{% include "_live.html" %}</div>{% endblock %}

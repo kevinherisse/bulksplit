@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% set admin_page = true %}
+{% block title %}Gérer{% endblock %}
+{% block main %}
+{% if error %}<div class="alert notice" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div>{% endif %}
+{% if done %}<div class="alert notice" role="status"><strong>{{ done }}</strong></div>{% endif %}
+<div class="intro"><h1>{{ c.name if c else 'Gérer' }}</h1>{% if c %}{% include "_steps.html" %}{% endif %}</div>
+
+{% if c %}
+<article class="card"><header><h2>Étape</h2></header><section class="stack">
+  {% if c.phase != 'commandee' %}
+  {% set next = {'ouverte':"Passer à l'ajustement",'ajustement':'Ouvrir les paiements','paiement':'Marquer comme commandée'}[c.phase] %}
+  <form method="post" action="/admin/phase" class="stack">
+    <input type="hidden" name="cid" value="{{ c.id }}"><input type="hidden" name="frm" value="{{ c.phase }}">
+    {% if c.phase == 'paiement' %}<label class="check"><input class="input" type="checkbox" name="force" value="1"> Même s'il manque des paiements</label>{% endif %}
+    <button class="btn" name="step" value="1">{{ next }}</button>
+    {% if c.phase != 'ouverte' %}<button class="btn" data-variant="outline" name="step" value="-1">Revenir à l'étape précédente</button>{% endif %}
+  </form>{% endif %}
+  {% if c.notified_phase != c.phase %}<form method="post" action="/admin/prevenir" class="stack"><input type="hidden" name="cid" value="{{ c.id }}">
+    <button class="btn" data-variant="secondary">Prévenir par SMS</button></form>{% else %}<p class="muted">Groupe prévenu par SMS pour cette étape.</p>{% endif %}
+  {% if c.phase in ('ouverte','ajustement') %}<form method="post" action="/admin/date" class="row"><input type="hidden" name="cid" value="{{ c.id }}">
+    <div class="field"><label for="dl">Date limite</label><input class="input" type="date" id="dl" name="deadline" value="{{ c.deadline }}"></div>
+    <button class="btn" data-variant="outline">Enregistrer</button></form>{% endif %}
+</section></article>
+
+<article class="card"><header><h2>{{ 'Caisses à commander' if c.phase in ('paiement','commandee') else 'Produits' }}</h2></header><section>
+  <ul class="lines">{% for p in products %}
+    <li><span><strong>{{ p.name }}</strong><br><small>{% if c.phase in ('paiement','commandee') %}{{ p.crates }} × {{ p.crate_size }} {{ p.unit }}{% else %}{{ p.total }}/{{ p.target }} {{ p.unit }}, caisse à {{ p.crate_price|euros }}{% endif %}</small></span>
+    {% if c.phase in ('ouverte','ajustement') %}<span class="acts">
+      {% if p.locked %}<form method="post" action="/admin/produit/{{ p.id }}/deverrouiller"><button class="btn" data-variant="outline" data-size="sm">Déverrouiller</button></form>{% endif %}
+      <form method="post" action="/admin/produit/{{ p.id }}/retirer" data-confirm="Retirer {{ p.name }} et les quantités de tout le monde ?"><button class="btn" data-variant="destructive" data-size="sm">Retirer</button></form></span>
+    {% else %}<span>{{ (p.crates * p.crate_price)|euros }}</span>{% endif %}</li>
+  {% else %}<li class="muted">Aucun produit pour l'instant.</li>{% endfor %}
+  {% if c.phase in ('paiement','commandee') %}<li class="sum"><span>Total</span><span>{{ shares|sum(attribute='total')|euros }}</span></li>{% endif %}</ul>
+  {% if c.phase == 'ouverte' %}
+  <form method="post" action="/admin/produit" class="stack add"><input type="hidden" name="cid" value="{{ c.id }}">
+    <div class="field"><label for="pn">Ajouter un produit</label><input class="input" id="pn" name="name" placeholder="Oranges Navel bio" required></div>
+    <div class="three">
+      <div class="field"><label for="ps">Caisse de</label><input class="input" id="ps" name="size" type="number" min="1" max="1000" placeholder="9" required></div>
+      <div class="field"><label for="pu">Unité</label><input class="input" id="pu" name="unit" value="kg" required></div>
+      <div class="field"><label for="pp">Prix (€)</label><input class="input" id="pp" name="price" inputmode="decimal" placeholder="24,50" required></div>
+    </div><button class="btn" data-variant="outline">Ajouter</button></form>{% endif %}
+</section></article>
+
+{% if shares %}<article class="card"><header><h2>{{ 'Paiements' if c.phase in ('paiement','commandee') else 'Participants' }}</h2>
+  {% if c.phase in ('paiement','commandee') %}<p>{{ shares|selectattr('method')|sum(attribute='total')|euros }} reçus sur {{ shares|sum(attribute='total')|euros }}</p>{% endif %}</header><section>
+  <ul class="lines people-list">{% for s in shares %}<li>
+    <span><strong>{{ s.name }}</strong>, {{ s.total|euros }}<br><small>{% for l in s.lines %}{{ l.name }} {{ l.qty }} {{ l.unit }}{{ ', ' if not loop.last }}{% endfor %}{% if c.phase in ('paiement','commandee') %}<br>Réf. {{ s.reference }}{% endif %}</small></span>
+    {% if c.phase in ('paiement','commandee') %}<form method="post" action="/admin/paiement" class="acts"><input type="hidden" name="cid" value="{{ c.id }}"><input type="hidden" name="uid" value="{{ s.id }}">
+      {% if s.method %}<span class="badge ok">{{ 'Espèces' if s.method == 'cash' else 'Virement' }}</span><button class="btn" data-variant="ghost" data-size="sm" name="method" value="">Annuler</button>
+      {% else %}<button class="btn" data-variant="outline" data-size="sm" name="method" value="virement">Virement reçu</button><button class="btn" data-variant="outline" data-size="sm" name="method" value="cash">Espèces</button>{% endif %}</form>{% endif %}
+  </li>{% endfor %}</ul></section></article>{% endif %}
+{% endif %}
+
+{% if not c or c.phase == 'commandee' %}
+<article class="card"><header><h2>Nouvelle commande</h2></header><section><form method="post" action="/admin/commande" class="stack">
+  <div class="field"><label for="cn">Nom</label><input class="input" id="cn" name="name" placeholder="Agrumes de février" required></div>
+  <div class="field"><label for="cd">Date limite</label><input class="input" type="date" id="cd" name="deadline"></div>
+  <button class="btn">Ouvrir la commande</button></form></section></article>{% endif %}
+
+<article class="card"><header><h2>Numéros autorisés</h2><p>Seules ces personnes peuvent se connecter.</p></header><section>
+  <ul class="lines">{% for u in users %}<li><span><strong>{{ u.name }}</strong><br><small>{{ u.phone }}</small></span>
+    {% if u.id != user.id %}<form method="post" action="/admin/ami/{{ u.id }}/retirer" data-confirm="Retirer {{ u.name }} ?"><button class="btn" data-variant="ghost" data-size="sm">Retirer</button></form>{% else %}<span class="badge" data-variant="secondary">toi</span>{% endif %}</li>{% endfor %}</ul>
+  <form method="post" action="/admin/ami" class="stack add">
+    <div class="field"><label for="un">Prénom</label><input class="input" id="un" name="name" required></div>
+    <div class="field"><label for="up">Téléphone</label><input class="input" id="up" name="phone" type="tel" placeholder="06 12 34 56 78" required></div>
+    <button class="btn" data-variant="outline">Autoriser ce numéro</button></form>
+</section></article>
+{% endblock %}

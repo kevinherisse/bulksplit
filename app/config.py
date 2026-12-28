@@ -1,0 +1,24 @@
+"""Réglages lus dans les variables d'environnement."""
+import os
+
+
+def env(name: str, default: str = "") -> str:
+    return os.environ.get(name, default).strip()
+
+
+DB_PATH = env("DB_PATH", "bulksplit.db")
+BASE_URL = env("BASE_URL", "http://localhost:8000").rstrip("/")
+ADMIN_NAME = env("ADMIN_NAME", "Admin")
+ADMIN_PHONE = env("ADMIN_PHONE")
+
+SMS_MODE = env("SMS_MODE", "console")  # console | ovh
+OVH_APP_KEY = env("OVH_APP_KEY")
+OVH_APP_SECRET = env("OVH_APP_SECRET")
+OVH_CONSUMER_KEY = env("OVH_CONSUMER_KEY")
+OVH_SMS_SERVICE = env("OVH_SMS_SERVICE")
+# Vide : numéro court OVH (code seul). Rempli : nom validé par OVH (code + lien).
+OVH_SENDER = env("OVH_SENDER")
+SMS_DAILY_LIMIT = int(env("SMS_DAILY_LIMIT", "60"))
+
+IBAN = env("IBAN")
+IBAN_HOLDER = env("IBAN_HOLDER")

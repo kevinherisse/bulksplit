@@ -1,2 +1,48 @@
 # bulksplit
-Split bulk command as you wish.
+
+Commandes groupées entre amis, ajustées à la caisse près.
+
+1. **Commandes** : chacun indique ce qu'il aimerait.
+2. **Ajustement** : chacun ajoute ou retire pour remplir les caisses. Une caisse pleine se verrouille.
+3. **Paiement** : virement avec référence unique ou espèces, coché par l'organisateur.
+4. **Commandée** : l'organisateur passe la commande chez le producteur.
+
+## Essayer
+
+```sh
+ADMIN_NAME=Kevin ADMIN_PHONE=0600000000 uv run uvicorn app.main:app --reload
+```
+
+Ouvre http://localhost:8000. Le code de connexion s'affiche dans le terminal.
+
+## Mettre en ligne
+
+Fais pointer un sous-domaine vers le serveur, puis :
+
+```sh
+cp .env.example .env   # à compléter
+docker compose up -d --build
+```
+
+Caddy obtient le certificat HTTPS. Les données sont dans le volume `data`.
+
+## SMS OVHcloud
+
+Crée une clé sur https://eu.api.ovh.com/createToken/ avec deux droits seulement :
+`GET /auth/time` et `POST /sms/*/jobs`. Complète `.env`, puis passe `SMS_MODE=ovh`.
+
+- `OVH_SENDER` vide : le SMS part d'un numéro court à 5 chiffres. OVH y interdit les liens, il ne contient donc qu'un code.
+- `OVH_SENDER` rempli : nom de 11 caractères maximum, à faire valider par OVH. Le SMS contient aussi un lien.
+
+## Ajustements simultanés
+
+Chaque clic est une transaction `BEGIN IMMEDIATE` SQLite : elles passent une par une et
+relisent le total. Voir `tests/test_app.py`, avec 30 personnes pour une seule place.
+
+## Limites
+
+- Quantités entières et une seule taille de caisse par produit.
+- Frais de port non gérés.
+- Virements cochés à la main.
+
+Interface : [Basecoat](https://basecoatui.com) (MIT, licence dans `app/static`).

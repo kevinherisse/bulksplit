@@ -1,0 +1,82 @@
+import sqlite3
+from contextlib import contextmanager
+
+from . import config
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL UNIQUE,
+  is_admin INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS logins(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
+  code_hash TEXT NOT NULL, link_hash TEXT NOT NULL, created_at REAL NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS sessions(
+  token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
+  expires_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS sms_log(id INTEGER PRIMARY KEY, created_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS campaigns(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, deadline TEXT NOT NULL DEFAULT '',
+  phase TEXT NOT NULL DEFAULT 'ouverte'
+    CHECK(phase IN ('ouverte','ajustement','paiement','commandee')),
+  notified_phase TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS products(
+  id INTEGER PRIMARY KEY, campaign_id INTEGER NOT NULL REFERENCES campaigns(id),
+  name TEXT NOT NULL, unit TEXT NOT NULL DEFAULT 'kg',
+  crate_size INTEGER NOT NULL CHECK(crate_size > 0),
+  crate_price INTEGER NOT NULL CHECK(crate_price >= 0),
+  locked INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS orders(
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  product_id INTEGER NOT NULL REFERENCES products(id),
+  qty INTEGER NOT NULL CHECK(qty >= 0), PRIMARY KEY(user_id, product_id));
+CREATE TABLE IF NOT EXISTS payments(
+  campaign_id INTEGER NOT NULL REFERENCES campaigns(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  method TEXT NOT NULL CHECK(method IN ('virement','cash')),
+  PRIMARY KEY(campaign_id, user_id));
+"""
+
+
+def connect() -> sqlite3.Connection:
+    # isolation_level=None : les transactions sont ouvertes explicitement.
+    con = sqlite3.connect(config.DB_PATH, timeout=10, isolation_level=None)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA foreign_keys=ON")
+    return con
+
+
+@contextmanager
+def read():
+    con = connect()
+    try:
+        yield con
+    finally:
+        con.close()
+
+
+@contextmanager
+def write():
+    """Transaction d'écriture exclusive.
+
+    BEGIN IMMEDIATE prend le verrou AVANT la première lecture : deux ajustements
+    simultanés passent l'un après l'autre, et le second relit le total à jour.
+    """
+    con = connect()
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            yield con
+        except BaseException:
+            con.execute("ROLLBACK")
+            raise
+        con.execute("COMMIT")
+    finally:
+        con.close()
+
+
+def init() -> None:
+    con = connect()
+    con.execute("PRAGMA journal_mode=WAL")
+    con.executescript(SCHEMA)
+    con.close()

@@ -1,0 +1,14 @@
+[project]
+name = "bulksplit"
+version = "0.1.0"
+description = "Commandes groupées entre amis, ajustées à la caisse près."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["fastapi", "uvicorn", "jinja2", "python-multipart", "httpx"]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

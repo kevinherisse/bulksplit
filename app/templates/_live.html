@@ -1,0 +1,66 @@
+{% if error %}<div class="alert notice" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div>{% endif %}
+{% if not c %}
+<div class="intro"><h1>Rien en cours</h1><p>La prochaine commande s'affichera ici{% if user.is_admin %}. <a href="/admin">En ouvrir une</a>{% endif %}.</p></div>
+{% else %}
+<div class="intro">
+  <h1>{{ c.name }}</h1>
+  {% include "_steps.html" %}
+  <p>{% if c.phase == 'ouverte' %}Indique ce que tu aimerais. On remplira les caisses ensemble à l'étape suivante.
+  {% elif c.phase == 'ajustement' %}Ajoute ou retire pour remplir chaque caisse. Dès qu'elle est pleine, elle se verrouille.
+  {% elif c.phase == 'paiement' %}Les caisses sont bouclées. Paie ta part par virement ou en espèces.
+  {% else %}La commande est passée. Voici ce qui t'attend.{% endif %}
+  {% if c.deadline|jour and c.phase in ('ouverte','ajustement') %}<strong>Jusqu'au {{ c.deadline|jour }}.</strong>{% endif %}</p>
+</div>
+
+{% if c.phase in ('ouverte','ajustement') %}
+<div class="products">
+{% for p in products %}
+  <article class="card product {% if p.locked %}locked{% endif %}" data-size="sm">
+    <header><h2>{{ p.name }}</h2><p>Caisse de {{ p.crate_size }} {{ p.unit }}, {{ p.crate_price|euros }}</p></header>
+    <section>
+      {% if p.target <= 60 %}
+      <div class="crate" role="img" aria-label="{{ p.total }} sur {{ p.target }} {{ p.unit }}, dont {{ p.mine }} pour toi">
+        {%- for i in range(p.target) %}<i class="{{ 'me' if i < p.mine else 'in' if i < p.total else '' }}"></i>{% endfor -%}
+      </div>
+      {% else %}<progress max="{{ p.target }}" value="{{ p.total }}">{{ p.total }}</progress>{% endif %}
+      <p class="count"><strong>{{ p.total }}/{{ p.target }} {{ p.unit }}</strong>
+        {% if p.locked %}<span class="badge ok">{{ p.crates }} caisse{{ 's' if p.crates > 1 }} complète{{ 's' if p.crates > 1 }}</span>
+        {% elif p.total and p.missing == 0 %}<span class="badge" data-variant="secondary">compte rond</span>
+        {% elif c.phase == 'ajustement' and p.total %}<span>il manque {{ p.missing }} {{ p.unit }}{% if p.total > p.crate_size %}, ou {{ p.rest }} de trop{% endif %}</span>{% endif %}</p>
+      {% if p.people %}<p class="people">{% for x in p.people %}{{ x.name }} {{ x.qty }}{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+    </section>
+    <footer>
+      <span>Ta part</span>
+      {% if p.locked %}<strong class="qty">{{ p.mine }} {{ p.unit }}</strong>
+      {% else %}
+      <form method="post" action="/ajuster" class="stepper"><input type="hidden" name="product" value="{{ p.id }}">
+        <button class="btn" data-variant="outline" name="delta" value="-1" aria-label="Retirer 1 {{ p.unit }} de {{ p.name }}" {% if not p.mine %}disabled{% endif %}>−</button>
+        <strong class="qty">{{ p.mine }} {{ p.unit }}</strong>
+        <button class="btn" name="delta" value="1" aria-label="Ajouter 1 {{ p.unit }} de {{ p.name }}">+</button>
+      </form>{% endif %}
+    </footer>
+  </article>
+{% else %}<p class="muted">Les produits arrivent bientôt.</p>{% endfor %}
+</div>
+{% endif %}
+
+{% if mine %}
+<article class="card mine">
+  <header><h2>Ta part</h2>{% if c.phase in ('ouverte','ajustement') %}<p>Estimation, le total sera fixé quand les caisses seront pleines.</p>{% endif %}</header>
+  <section>
+    <ul class="lines">{% for l in mine.lines %}<li><span>{{ l.name }}, {{ l.qty }} {{ l.unit }}</span><span>{{ l.cents|euros }}</span></li>{% endfor %}
+      <li class="sum"><span>Total</span><span>{{ mine.total|euros }}</span></li></ul>
+    {% if c.phase in ('paiement','commandee') %}
+      {% if mine.method %}<p class="badge ok">Payé ({{ 'espèces' if mine.method == 'cash' else 'virement' }})</p>
+      {% else %}
+      <dl class="pay">
+        {% if config.IBAN %}<div><dt>Bénéficiaire</dt><dd>{{ config.IBAN_HOLDER }}</dd></div>
+        <div><dt>IBAN</dt><dd>{{ config.IBAN|iban }}</dd><button class="btn" data-variant="outline" data-size="sm" data-copy="{{ config.IBAN|replace(' ','') }}">Copier</button></div>{% endif %}
+        <div><dt>Référence à indiquer</dt><dd>{{ mine.reference }}</dd><button class="btn" data-variant="outline" data-size="sm" data-copy="{{ mine.reference }}">Copier</button></div>
+      </dl>
+      <p class="muted">Tu préfères les espèces ? Donne-les à l'organisateur, il cochera ton paiement.</p>{% endif %}
+    {% endif %}
+  </section>
+</article>
+{% elif c.phase in ('paiement','commandee') %}<p class="muted">Tu n'as rien pris sur cette commande.</p>{% endif %}
+{% endif %}

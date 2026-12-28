@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{% block title %}Bulksplit{% endblock %}</title>
+<script>matchMedia('(prefers-color-scheme: dark)').matches&&document.documentElement.classList.add('dark')</script>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='18' r='12' fill='%23ee7d1a'/><path d='M16 8c1-5 6-6 9-5-1 4-5 6-9 5' fill='%232f6b3f'/></svg>">
+<link rel="stylesheet" href="/static/basecoat-1.5.2.min.css">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+{% if user %}
+<header class="top">
+  <a class="brand" href="/"><i></i>Bulksplit</a>
+  <nav>
+    {% if user.is_admin %}<a class="btn" data-variant="ghost" data-size="sm" href="{{ '/' if admin_page else '/admin' }}">{{ 'Commande' if admin_page else 'Gérer' }}</a>{% endif %}
+    <form method="post" action="/deconnexion"><button class="btn" data-variant="ghost" data-size="sm">Quitter</button></form>
+  </nav>
+</header>
+{% endif %}
+<main>{% block main %}{% endblock %}</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

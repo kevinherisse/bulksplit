@@ -1,0 +1,1 @@
+<ol class="steps">{% for p in PHASES %}<li {% if p == c.phase %}aria-current="step"{% elif PHASES.index(p) < PHASES.index(c.phase) %}class="done"{% endif %}>{{ LABELS[p] }}</li>{% endfor %}</ol>

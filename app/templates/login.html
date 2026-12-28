@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Connexion{% endblock %}
+{% block main %}
+<section class="login">
+  <p class="brand big"><i></i>Bulksplit</p>
+  <div class="card">
+  {% if step == "phone" %}
+    <header><h2>Connexion</h2><p>Entre ton numéro, tu recevras un code par SMS.</p></header>
+    <section><form method="post" action="/connexion" class="stack">
+      {% if error %}<div class="alert" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div>{% endif %}
+      <div class="field"><label for="phone">Numéro de téléphone</label>
+        <input class="input" id="phone" name="phone" type="tel" autocomplete="tel" placeholder="06 12 34 56 78" value="{{ phone or '' }}" required autofocus></div>
+      <button class="btn" data-size="lg">Recevoir mon code</button>
+    </form></section>
+  {% elif step == "code" %}
+    <header><h2>Ton code</h2><p>Si le {{ phone }} est inscrit, un SMS vient de partir{% if config.OVH_SENDER %} de {{ config.OVH_SENDER }}{% else %} d'un numéro à 5 chiffres{% endif %}.</p></header>
+    <section><form method="post" action="/connexion/code" class="stack">
+      {% if error %}<div class="alert" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div>{% endif %}
+      <input type="hidden" name="phone" value="{{ phone }}">
+      <div class="field"><label for="code">Code à 6 chiffres</label>
+        <input class="input code" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required autofocus></div>
+      <button class="btn" data-size="lg">Me connecter</button>
+      <a class="btn" data-variant="link" href="/connexion">Changer de numéro ou redemander un code</a>
+    </form></section>
+  {% else %}
+    <header><h2>Bienvenue</h2><p>Un dernier appui pour te connecter.</p></header>
+    <section><form method="post" action="/lien/{{ link }}" class="stack"><button class="btn" data-size="lg">Me connecter</button></form></section>
+  {% endif %}
+  </div>
+</section>
+{% endblock %}

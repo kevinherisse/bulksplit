@@ -1,0 +1,195 @@
+import re
+import threading
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import auth, config, core, db, main, sms
+
+
+@pytest.fixture
+def base(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "t.db"))
+    monkeypatch.setattr(config, "ADMIN_PHONE", "0600000000")
+    monkeypatch.setattr(config, "SMS_MODE", "console")
+    monkeypatch.setattr(config, "OVH_SENDER", "")
+    db.init()
+    for i in range(1, 31):
+        main.save_user(f"Ami{i}", f"06000001{i:02d}")
+    core.new_campaign("Test", "")
+    core.add_product(1, "Oranges", "kg", 9, 2500)
+
+
+def q(sql, *a):
+    with db.read() as con:
+        return con.execute(sql, a).fetchone()[0]
+
+
+def take(uid, n):
+    for _ in range(n):
+        core.change_qty(uid, 1, 1)
+
+
+def together(jobs):
+    """Lance tous les appels au même instant et renvoie les erreurs."""
+    gate, errors = threading.Barrier(len(jobs)), []
+
+    def run(fn, args):
+        gate.wait()
+        try:
+            fn(*args)
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+    ts = [threading.Thread(target=run, args=j) for j in jobs]
+    [t.start() for t in ts]
+    [t.join(30) for t in ts]
+    assert not any(t.is_alive() for t in ts), "blocage"
+    return errors
+
+
+def test_thirty_people_one_place_left(base):
+    take(1, 8)
+    core.move_phase(1, "ouverte", 1)
+    errors = together([(core.change_qty, (u, 1, 1)) for u in range(1, 31)])
+    assert len(errors) == 29 and all(isinstance(e, core.Refus) for e in errors)
+    assert q("SELECT SUM(qty) FROM orders") == 9
+    assert q("SELECT locked FROM products") == 1
+
+
+def test_mixed_up_and_down_never_loses_a_click(base):
+    for u in range(1, 21):
+        take(u, 1)
+    take(1, 1)  # 21 kg
+    before = 21
+    core.move_phase(1, "ouverte", 1)
+    jobs = [(core.change_qty, (u, 1, 1 if u % 2 else -1)) for u in range(1, 21)]
+    errors = together(jobs)
+    assert all(isinstance(e, core.Refus) for e in errors)
+    total, locked = q("SELECT SUM(qty) FROM orders"), q("SELECT locked FROM products")
+    assert locked == (total % 9 == 0)
+    assert abs(total - before) <= 20 - len(errors)
+
+
+def test_open_phase_keeps_every_click(base):
+    assert together([(core.change_qty, (u, 1, 1)) for u in range(1, 31)]) == []
+    assert q("SELECT SUM(qty) FROM orders") == 30 and q("SELECT locked FROM products") == 0
+
+
+def test_locks_going_down_and_unlock(base):
+    take(1, 10)
+    core.move_phase(1, "ouverte", 1)
+    core.change_qty(1, 1, -1)
+    with pytest.raises(core.Refus):
+        core.change_qty(1, 1, -1)
+    core.unlock(1)
+    core.change_qty(1, 1, -1)
+    assert q("SELECT qty FROM orders") == 8
+
+
+def test_phase_rules(base):
+    with pytest.raises(core.Refus):
+        core.move_phase(1, "ouverte", 1)          # personne n'a commandé
+    take(1, 8)
+    core.move_phase(1, "ouverte", 1)
+    with pytest.raises(core.Refus, match="incomplètes"):
+        core.move_phase(1, "ajustement", 1)
+    take(2, 1)
+    core.move_phase(1, "ajustement", 1)
+    with pytest.raises(core.Refus):
+        core.change_qty(1, 1, 1)
+    with pytest.raises(core.Refus, match="manquants"):
+        core.move_phase(1, "paiement", 1)
+    core.set_payment(1, 1, "cash")
+    with pytest.raises(core.Refus):
+        core.move_phase(1, "paiement", -1)
+    core.set_payment(1, 2, "virement")
+    core.move_phase(1, "paiement", 1)
+    core.new_campaign("Suivante", "")
+
+
+def test_split_is_exact():
+    for total in (2500, 1, 999, 0):
+        for qtys in ([1, 1, 1], [2, 7], [4, 4, 1], [9]):
+            assert sum(core.split_cents(total, qtys)) == total
+
+
+def test_phone_and_price():
+    assert core.normalize_phone("06 12 34 56 78") == "+33612345678"
+    assert core.normalize_phone("0032470123456") == "+32470123456"
+    assert core.parse_price("24,5") == 2450 and core.parse_price("7") == 700
+    for bad in ("12", "abc", "0612"):
+        with pytest.raises(core.Refus):
+            core.normalize_phone(bad)
+
+
+def code_of(phone):
+    return re.search(r"\b\d{6}\b", auth.create_login(phone)).group()
+
+
+def test_login_flow_and_admin_guard(base, monkeypatch):
+    sent = []
+    monkeypatch.setattr(sms, "send", lambda p, m: sent.append((p, m)))
+    with TestClient(main.app) as web:
+        assert "Connexion" in web.get("/").text
+        a = web.post("/connexion", data={"phone": "0699999999"})
+        assert not sent and a.status_code == 200           # inconnu : aucun SMS
+        web.post("/connexion", data={"phone": "0600000101"})
+        code = re.search(r"\b\d{6}\b", sent[0][1]).group()
+        assert "http" not in sent[0][1]                    # numéro court : pas de lien
+        r = web.post("/connexion/code", data={"phone": "+33600000101", "code": code})
+        assert "Oranges" in r.text
+        assert "Numéros autorisés" not in web.get("/admin").text
+        assert web.post("/ajuster", data={"product": 1, "delta": 1}).status_code == 200
+        assert web.post("/ajuster", data={"product": 1, "delta": 5}).status_code == 409
+        assert web.post("/ajuster", data={"product": 1, "delta": 1},
+                        headers={"origin": "https://mechant.example"}).status_code == 403
+        assert q("SELECT qty FROM orders") == 1
+
+
+def test_code_attempts_reuse_and_rate(base):
+    p = "+33600000101"
+    code = code_of(p)
+    assert auth.create_login(p) is None                    # trop tôt pour un second SMS
+    wrong = "000000" if code != "000000" else "111111"
+    for _ in range(5):
+        assert auth.check_code(p, wrong) is None
+    assert auth.check_code(p, code) is None                # bloqué après 5 essais
+    p = "+33600000102"
+    code = code_of(p)
+    assert auth.check_code(p, code) and auth.check_code(p, code) is None
+
+
+def test_link_login_and_removed_user(base, monkeypatch):
+    monkeypatch.setattr(config, "OVH_SENDER", "Bulksplit")
+    msg = auth.create_login("+33600000103")
+    link = msg.rsplit("/", 1)[1]
+    token = auth.check_link(link)
+    assert auth.user_for(token)["name"] == "Ami3" and auth.check_link(link) is None
+    main.remove_user(auth.user_for(token)["id"], 999)
+    assert auth.user_for(token) is None
+
+
+def test_sms_payload_and_daily_limit(base, monkeypatch):
+    assert sms.payload("+336", "x")["senderForResponse"] is True
+    monkeypatch.setattr(config, "OVH_SENDER", "Bulksplit")
+    assert sms.payload("+336", "x")["sender"] == "Bulksplit"
+    monkeypatch.setattr(config, "SMS_DAILY_LIMIT", 1)
+    assert sms.send("+336", "a") and not sms.send("+336", "b")
+
+
+def test_admin_pages_every_phase(base, monkeypatch):
+    sent = []
+    monkeypatch.setattr(sms, "send", lambda p, m: sent.append(m))
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, auth.check_code("+33600000000", code_of("+33600000000")))
+        web.post("/admin/produit", data={"cid": 1, "name": "Citrons", "size": 2, "price": "6,20"})
+        take(1, 9)
+        for frm in ("ouverte", "ajustement", "paiement"):
+            r = web.post("/admin/phase", data={"cid": 1, "frm": frm, "step": 1, "force": "1"})
+            assert r.status_code == 200, r.text
+            assert web.get("/").status_code == 200
+        assert "Nouvelle commande" in r.text
+        web.post("/admin/prevenir", data={"cid": 1})
+        assert len(sent) == 1
+        assert web.post("/admin/prevenir", data={"cid": 1}).status_code == 409
+        assert web.get("/sante").text == "ok"

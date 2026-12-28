@@ -1,0 +1,40 @@
+// Sans JavaScript tout marche quand même ; ici on évite juste de recharger la page.
+const live = document.getElementById('live');
+let seq = 0, busy = 0, hold = 0;
+
+async function show(res, n) {
+  if (res.redirected || !(res.ok || res.status === 409)) return location.reload();
+  const html = await res.text();
+  if (n !== seq) return;            // une réponse plus récente est déjà affichée
+  const focus = document.activeElement?.getAttribute('aria-label');
+  live.innerHTML = html;
+  if (focus) live.querySelector(`[aria-label="${CSS.escape(focus)}"]`)?.focus();
+  hold = res.status === 409 ? Date.now() + 5000 : 0;
+}
+
+if (live) {
+  live.addEventListener('submit', async e => {
+    e.preventDefault();
+    const data = new URLSearchParams(new FormData(e.target, e.submitter));
+    const n = ++seq; busy++;
+    try { await show(await fetch(e.target.action, {method: 'POST', body: data, headers: {'X-Live': '1'}}), n); }
+    catch { alert('Pas de réseau. Réessaie dans un instant.'); }
+    finally { busy--; }
+  });
+  const refresh = async () => {
+    if (busy || document.hidden || Date.now() < hold) return;
+    const n = ++seq;
+    try { await show(await fetch('/vue'), n); } catch { /* prochain essai dans 3 s */ }
+  };
+  setInterval(refresh, 3000);
+  document.addEventListener('visibilitychange', refresh);
+  live.addEventListener('click', async e => {
+    const b = e.target.closest('[data-copy]');
+    if (!b) return;
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copié'; hold = Date.now() + 2500; }
+    catch { b.textContent = 'Appuie longuement'; }
+  });
+}
+document.addEventListener('submit', e => {
+  if (e.target.dataset.confirm && !confirm(e.target.dataset.confirm)) e.preventDefault();
+});
