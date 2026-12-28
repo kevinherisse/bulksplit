@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import auth, config, core, db, jobs, look, mail, privacy, sms, texts
+from . import auth, channels, config, core, db, jobs, look, mail, policy, privacy, sms, texts
 from .core import Refus
 
 HERE = Path(__file__).parent
@@ -20,11 +20,16 @@ COOKIE = "bulksplit"
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     db.init()
-    if config.ADMIN_PHONE:
+    phone = core.normalize_phone(config.ADMIN_PHONE) if config.ADMIN_PHONE else None
+    if phone or config.ADMIN_EMAIL:
         with db.write() as con:
-            con.execute("INSERT INTO users(name,phone,is_admin) VALUES(?,?,1)"
-                        " ON CONFLICT(phone) DO UPDATE SET is_admin=1, active=1",
-                        (config.ADMIN_NAME, core.normalize_phone(config.ADMIN_PHONE)))
+            u = con.execute(f"SELECT id FROM users WHERE {auth.WHO}", (phone, config.ADMIN_EMAIL)).fetchone()
+            if u:
+                con.execute("UPDATE users SET is_admin=1, active=1, email=CASE WHEN email='' THEN ? ELSE email END"
+                            " WHERE id=?", (config.ADMIN_EMAIL, u["id"]))
+            else:
+                con.execute("INSERT INTO users(name,phone,email,is_admin) VALUES(?,?,?,1)",
+                            (config.ADMIN_NAME, phone, config.ADMIN_EMAIL))
 
     async def every_minute():
         while True:
@@ -97,12 +102,12 @@ def admin(user=Depends(me)):
 
 def page(request, name, status=200, **ctx):
     return tpl.TemplateResponse(request, name, {"site_name": core.site_name(), "order_name": core.order_name(),
-                                            "crate": core.crate_icon(), "mail_on": mail.enabled(), **ctx}, status_code=status)
+                                            "crate": core.crate_icon(), "mode": channels.mode(), **ctx}, status_code=status)
 
 
 def signed_in(token: str):
     r = RedirectResponse("/", 303)
-    r.set_cookie(COOKIE, token, max_age=auth.SESSION_TTL, httponly=True, samesite="lax",
+    r.set_cookie(COOKIE, token, max_age=policy.session_days() * 86400, httponly=True, samesite="lax",
                  secure=config.BASE_URL.startswith("https"))
     return r
 
@@ -116,17 +121,24 @@ def login_page(request: Request):
 
 @app.post("/connexion", response_class=HTMLResponse)
 def login_phone(request: Request, tasks: BackgroundTasks, phone: str = Form(...), by_sms: str = Form("")):
+    mode = channels.mode()
     try:
-        number = core.normalize_phone(phone)
+        if "@" in phone and mode != "sms":
+            who = mail.valid(phone)
+        elif mode == "email":
+            raise Refus("Entre ton adresse e-mail.")
+        else:
+            who = core.normalize_phone(phone)
     except Refus as e:
         return page(request, "login.html", 400, step="phone", error=str(e), phone=phone)
     with db.read() as con:
-        u = con.execute("SELECT * FROM users WHERE phone=? AND active=1", (number,)).fetchone()
-    to = number if by_sms or not u else privacy.contact(u)
-    if msg := auth.create_login(number, "@" in to):
-        tasks.add_task(mail.send if "@" in to else sms.send, to, msg)
-    # Même réponse pour un numéro inconnu : on ne révèle pas qui est inscrit.
-    return page(request, "login.html", step="code", phone=number, by_sms=by_sms)
+        u = con.execute(f"SELECT * FROM users WHERE {auth.WHO} AND active=1", (who, who)).fetchone()
+    if u:
+        to = who if "@" in who or by_sms else channels.contact(u)
+        if to and (msg := auth.create_login(who, "@" in to)):
+            tasks.add_task(mail.send if "@" in to else sms.send, to, msg)
+    # Même réponse pour un inconnu : on ne révèle pas qui est inscrit.
+    return page(request, "login.html", step="code", phone=who, by_sms=by_sms)
 
 
 @app.post("/connexion/code", response_class=HTMLResponse)
@@ -162,7 +174,8 @@ def logout(request: Request):
 
 @app.get("/confidentialite", response_class=HTMLResponse)
 def privacy_page(request: Request):
-    return page(request, "confidentialite.html", user=auth.user_for(request.cookies.get(COOKIE)), tab="aide")
+    return page(request, "confidentialite.html", user=auth.user_for(request.cookies.get(COOKIE)), tab="aide",
+                policy=policy.blocks())
 
 
 def render_me(request, user, error="", status=200):
@@ -176,8 +189,11 @@ def my_page(request: Request, user=Depends(me)):
 
 
 @app.post("/moi/sms")
-def my_sms(user=Depends(me)):
-    privacy.keep_sms(user["id"])
+def my_sms(request: Request, user=Depends(me)):
+    try:
+        privacy.keep_sms(user["id"])
+    except Refus as e:
+        return render_me(request, user, str(e), 409)
     return RedirectResponse("/", 303)
 
 
@@ -444,32 +460,76 @@ def a_payment(request: Request, tasks: BackgroundTasks, cid: int = Form(...), ui
     return r
 
 
-def save_user(name: str, phone: str, is_admin: bool = False) -> None:
-    """Autorise un numéro (ou réactive et met à jour un numéro déjà connu)."""
+def render_privacy(request, user, draft=None, **kw):
+    return render_admin(request, user, "donnees", months=policy.months(), days=policy.session_days(),
+                        who=policy.contact(), text=policy.text() if draft is None else draft, vars=policy.VARS,
+                        custom=policy.text() != policy.DEFAULT, policy=policy.blocks(), **kw)
+
+
+@app.get("/admin/donnees", response_class=HTMLResponse)
+def admin_privacy(request: Request, user=Depends(admin)):
+    return render_privacy(request, user)
+
+
+@app.post("/admin/donnees")
+def a_privacy(request: Request, contact: str = Form(""), months: int = Form(...), days: int = Form(...),
+              user=Depends(admin)):
+    try:
+        policy.save_settings(contact, months, days)
+    except Refus as e:
+        return render_privacy(request, user, error=str(e), status=409)
+    return RedirectResponse("/admin/donnees", 303)
+
+
+@app.post("/admin/donnees/texte")
+def a_privacy_text(request: Request, text: str = Form(""), action: str = Form(""), user=Depends(admin)):
+    try:
+        policy.save_text("" if action == "reset" else text)
+    except Refus as e:
+        return render_privacy(request, user, draft=text, error=str(e), status=409)
+    return RedirectResponse("/admin/donnees", 303)
+
+
+def user_fields(con, uid: int, name: str, phone: str, email: str) -> tuple:
+    """Vérifie les coordonnées selon les moyens d'envoi autorisés."""
     if not name.strip():
         raise Refus("Il faut un prénom.")
+    phone = core.normalize_phone(phone) if phone.strip() else None
+    email = mail.valid(email) if email.strip() else ""
+    mode = channels.mode()
+    if mode == "sms" and not phone:
+        raise Refus("Il faut un numéro de téléphone.")
+    if mode == "email" and not email:
+        raise Refus("Il faut une adresse e-mail.")
+    if not phone and not email:
+        raise Refus("Il faut un numéro ou une adresse e-mail.")
+    if phone and con.execute("SELECT 1 FROM users WHERE phone=? AND id<>?", (phone, uid)).fetchone():
+        raise Refus("Ce numéro est déjà utilisé.")
+    if email and con.execute("SELECT 1 FROM users WHERE email=? AND id<>?", (email, uid)).fetchone():
+        raise Refus("Cette adresse e-mail est déjà utilisée.")
+    return name.strip()[:40], phone, email
+
+
+def save_user(name: str, phone: str = "", is_admin: bool = False, email: str = "") -> None:
     with db.write() as con:
-        con.execute("INSERT INTO users(name,phone,is_admin) VALUES(?,?,?) ON CONFLICT(phone)"
-                    " DO UPDATE SET name=excluded.name, is_admin=excluded.is_admin, active=1"
-                    " WHERE active=0", (name.strip()[:40], core.normalize_phone(phone), int(is_admin)))
-        if not con.execute("SELECT changes()").fetchone()[0]:
-            raise Refus("Ce numéro est déjà autorisé.")
+        fields = user_fields(con, 0, name, phone, email)
+        con.execute("INSERT INTO users(name,phone,email,is_admin) VALUES(?,?,?,?)", (*fields, int(is_admin)))
 
 
-def edit_user(uid: int, name: str, phone: str, is_admin: bool, by: int) -> None:
-    if not name.strip():
-        raise Refus("Il faut un prénom.")
-    phone = core.normalize_phone(phone)
+def edit_user(uid: int, name: str, phone: str, is_admin: bool, by: int, email: str | None = None) -> None:
     with db.write() as con:
         old = con.execute("SELECT * FROM users WHERE id=? AND active=1", (uid,)).fetchone()
         if not old:
             raise Refus("Utilisateur introuvable.")
-        if con.execute("SELECT 1 FROM users WHERE phone=? AND id<>?", (phone, uid)).fetchone():
-            raise Refus("Ce numéro est déjà pris.")
+        # Un champ masqué par le mode d'envoi garde sa valeur.
+        mode = channels.mode()
+        phone = old["phone"] or "" if mode == "email" else phone
+        email = old["email"] if mode == "sms" or email is None else email
+        name, phone, email = user_fields(con, uid, name, phone, email)
         # On ne peut pas perdre ses propres droits par erreur.
-        con.execute("UPDATE users SET name=?, phone=?, is_admin=? WHERE id=?",
-                    (name.strip()[:40], phone, int(is_admin or uid == by), uid))
-        if phone != old["phone"]:
+        con.execute("UPDATE users SET name=?, phone=?, email=?, is_admin=? WHERE id=?",
+                    (name, phone, email, int(is_admin or uid == by), uid))
+        if (phone, email) != (old["phone"], old["email"]):
             con.execute("UPDATE logins SET used=1 WHERE user_id=?", (uid,))
             if uid != by:
                 con.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
@@ -483,12 +543,16 @@ def remove_user(uid: int, by: int) -> None:
 
 @app.post("/admin/utilisateur")
 def a_user(request: Request, tasks: BackgroundTasks, uid: int = Form(0), name: str = Form(""),
-           phone: str = Form(""), is_admin: str = Form(""), welcome: str = Form(""), user=Depends(admin)):
+           phone: str = Form(""), email: str = Form(""), is_admin: str = Form(""), welcome: str = Form(""),
+           user=Depends(admin)):
     if uid:
-        return act(request, user, "utilisateurs", edit_user, uid, name, phone, bool(is_admin), user["id"])
-    r = act(request, user, "utilisateurs", save_user, name, phone, bool(is_admin))
+        return act(request, user, "utilisateurs", edit_user, uid, name, phone, bool(is_admin), user["id"], email)
+    r = act(request, user, "utilisateurs", save_user, name, phone, bool(is_admin), email)
     if r.status_code == 303 and welcome:
-        tasks.add_task(sms.send, core.normalize_phone(phone), texts.build("bienvenue", name.strip()))
+        with db.read() as con:
+            new = con.execute("SELECT * FROM users ORDER BY id DESC LIMIT 1").fetchone()
+        to = channels.contact(new)
+        tasks.add_task(jobs.deliver, [(to, texts.build("bienvenue", new["name"], "@" in to))])
         r.background = tasks
     return r
 
@@ -503,18 +567,28 @@ def render_sms(request, user, draft=("", ""), **kw):
     with db.read() as con:
         auto = {key: jobs.is_auto(con, key) for key in texts.TITLES}
     for key, title in texts.TITLES.items():
-        text, preview = texts.current(key), texts.sample(key, user["name"])
+        text, preview = texts.current(key), texts.sample(key, user["name"], "@" in channels.contact(user))
         allowed = [(v, h) for v, h in texts.VARS.items()
                    if v in texts.ALLOWED[key] and (v != "lien" or texts.links_allowed())]
         messages.append({"key": key, "title": title, "text": draft[1] if draft[0] == key else text, "preview": preview, "vars": allowed,
                          "parts": sms.parts(preview), "when": texts.WHEN[key], "auto": auto[key], "custom": text != texts.default(key)})
     return render_admin(request, user, "sms", messages=messages, links=texts.links_allowed(),
-                        spent=sms.spent(), **kw)
+                        spent=sms.spent(), MODES=channels.MODES,
+                        mail_ready=mail.enabled(), **kw)
 
 
 @app.get("/admin/sms", response_class=HTMLResponse)
 def admin_sms(request: Request, user=Depends(admin)):
     return render_sms(request, user)
+
+
+@app.post("/admin/envoi")
+def a_channels(request: Request, mode: str = Form(""), user=Depends(admin)):
+    try:
+        channels.set_mode(mode)
+    except Refus as e:
+        return render_sms(request, user, error=str(e), status=409)
+    return RedirectResponse("/admin/sms", 303)
 
 
 @app.post("/admin/sms")
@@ -527,8 +601,9 @@ def a_sms(request: Request, tasks: BackgroundTasks, key: str = Form(...), text: 
     except Refus as e:
         return render_sms(request, user, error=str(e), status=409, draft=(key, text))
     if action == "test":
-        tasks.add_task(sms.send, user["phone"], texts.sample(key, user["name"]))
-        return render_sms(request, user, done="Enregistré. L'exemple part vers ton numéro.")
+        to = channels.contact(user)
+        tasks.add_task(jobs.deliver, [(to, texts.sample(key, user["name"], "@" in to))])
+        return render_sms(request, user, done=f"Enregistré. L'exemple part vers {to}.")
     return RedirectResponse(f"/admin/sms#{key}", 303)
 
 
@@ -538,7 +613,7 @@ def a_notify(request: Request, tasks: BackgroundTasks, cid: int = Form(...), use
     if not messages:
         return render_admin(request, user, error="Le groupe est déjà prévenu pour cette étape.", status=409)
     tasks.add_task(jobs.deliver, messages)
-    return render_admin(request, user, done=f"{len(messages)} SMS en cours d'envoi.")
+    return render_admin(request, user, done=f"{len(messages)} messages en cours d'envoi.")
 
 
 @app.get("/sante", response_class=PlainTextResponse)

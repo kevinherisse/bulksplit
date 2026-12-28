@@ -4,24 +4,23 @@ import secrets
 import time
 from datetime import date
 
-from . import auth, config, core, db, mail
-
-
-def contact(user) -> str:
-    """Adresse e-mail si la personne l'a choisie, sinon son numéro."""
-    return user["email"] if mail.enabled() and user["channel"] == "email" and user["email"] else user["phone"]
+from . import auth, channels, core, db, mail, policy
 
 
 def keep_sms(uid: int) -> None:
     """Reste au SMS : l'adresse e-mail n'a plus de raison d'être gardée."""
+    if channels.mode() == "email":
+        raise core.Refus("Les SMS sont désactivés sur ce site.")
     with db.write() as con:
+        if not con.execute("SELECT phone FROM users WHERE id=?", (uid,)).fetchone()["phone"]:
+            raise core.Refus("Donne d'abord ton numéro à l'organisateur.")
         con.execute("UPDATE users SET channel='sms', email='', asked=1 WHERE id=?", (uid,))
         con.execute("DELETE FROM email_codes WHERE user_id=?", (uid,))
 
 
 def ask_email(uid: int, address: str) -> tuple[str, str]:
     """Prépare la vérification ; rien ne change tant que le code n'est pas saisi."""
-    if not mail.enabled():
+    if channels.mode() == "sms":
         raise core.Refus("L'e-mail n'est pas disponible.")
     address, code = mail.valid(address), f"{secrets.randbelow(10**6):06d}"
     with db.write() as con:
@@ -38,6 +37,8 @@ def confirm_email(uid: int, code: str) -> None:
         r = con.execute("SELECT * FROM email_codes WHERE user_id=? AND attempts<5 AND created_at>?",
                         (uid, time.time() - auth.CODE_TTL)).fetchone()
         ok = bool(r) and hmac.compare_digest(r["code_hash"], auth.h(code.replace(" ", "")))
+        if ok and con.execute("SELECT 1 FROM users WHERE email=? AND id<>?", (r["email"], uid)).fetchone():
+            raise core.Refus("Cette adresse sert déjà à un autre compte.")
         if ok:
             con.execute("UPDATE users SET channel='email', email=?, asked=1 WHERE id=?", (r["email"], uid))
             con.execute("DELETE FROM email_codes WHERE user_id=?", (uid,))
@@ -68,7 +69,7 @@ def export(uid: int) -> dict:
                     "produits": [{"nom": x["name"], "quantite": x["qty"], "unite": x["unit"],
                                   "euros": x["cents"] / 100, "remis": bool(x["delivered"])} for x in s["lines"]]})
     return {"prenom": u["name"], "telephone": u["phone"], "email": u["email"] or None,
-            "messages_par": u["channel"], "administrateur": bool(u["is_admin"]), "commandes": campaigns}
+            "messages_par": "email" if "@" in channels.contact(u) else "sms", "administrateur": bool(u["is_admin"]), "commandes": campaigns}
 
 
 def erase(uid: int) -> None:
@@ -83,15 +84,15 @@ def erase(uid: int) -> None:
                 not c["pickup"] or (date.fromisoformat(core.today()) - date.fromisoformat(c["pickup"])).days <= 7):
             raise core.Refus("Il reste des fruits à récupérer. L'effacement sera possible une fois la liste "
                              "de retrait cochée, ou 7 jours après la date de retrait.")
-        con.execute("UPDATE users SET name='Ancien membre', phone=?, email='', channel='sms', is_admin=0,"
-                    " active=0 WHERE id=?", (f"efface-{uid}", uid))
+        con.execute("UPDATE users SET name='Ancien membre', phone=NULL, email='', channel='sms',"
+                    " is_admin=0, active=0 WHERE id=?", (uid,))
         for table in ("sessions", "logins", "email_codes"):
             con.execute(f"DELETE FROM {table} WHERE user_id=?", (uid,))
 
 
 def purge() -> None:
     """Supprime ce qui n'est plus utile. La campagne la plus récente est toujours gardée."""
-    now = time.time()
+    now, months = time.time(), policy.months()
     with db.write() as con:
         con.execute("DELETE FROM logins WHERE created_at<?", (now - 86400,))
         con.execute("DELETE FROM email_codes WHERE created_at<?", (now - 86400,))
@@ -99,7 +100,7 @@ def purge() -> None:
         con.execute("DELETE FROM sms_log WHERE created_at<?", (now - 40 * 86400,))
         last = core.current(con)
         for c in con.execute("SELECT id FROM campaigns WHERE phase_at<? AND id<>?",
-                             (now - config.RETENTION_MONTHS * 30.5 * 86400, last["id"] if last else 0)).fetchall():
+                             (now - months * 30.5 * 86400, last["id"] if last else 0)).fetchall():
             con.execute("DELETE FROM orders WHERE product_id IN (SELECT id FROM products WHERE campaign_id=?)", (c["id"],))
             for table in ("payments", "announcements", "notices", "products"):
                 con.execute(f"DELETE FROM {table} WHERE campaign_id=?", (c["id"],))

@@ -58,9 +58,13 @@ Les textes des SMS se modifient dans Gérer > SMS.
 
 ## E-mail et données personnelles
 
+Gérer > Messages permet de choisir « SMS et e-mail », « SMS seulement » ou « E-mail seulement ». Pour
+une installation sans SMS dès le départ, remplis `ADMIN_EMAIL`, laisse `ADMIN_PHONE` vide et règle `MAIL_MODE`.
+
 Avec `MAIL_MODE=smtp`, chacun peut choisir l'e-mail à la place du SMS ; l'adresse est vérifiée par un
 code. La page `/confidentialite` décrit les données gardées. Chacun peut télécharger ou effacer les
-siennes dans « Compte ». Les campagnes de plus de `RETENTION_MONTHS` mois sont supprimées chaque jour.
+siennes dans « Compte ». Les campagnes trop anciennes sont supprimées chaque jour. Texte, contact et
+durées se règlent dans Gérer > Utilisateurs > Données personnelles.
 
 ## Ajustements simultanés
 

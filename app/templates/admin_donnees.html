@@ -1,0 +1,18 @@
+{% extends "admin.html" %}
+{% block panel %}
+<div class="intro"><h1>Données personnelles</h1><p>Ces réglages s'appliquent vraiment au site, et la page <a href="/confidentialite">Tes données</a> les affiche.</p></div>
+<article class="card"><header><h2>Durées et contact</h2></header><section>
+<form method="post" action="/admin/donnees" class="stack" data-confirm="Les campagnes plus anciennes que cette durée seront supprimées définitivement, et les connexions trop longues raccourcies. Continuer ?">
+  <div class="field"><label for="dm">Garder les anciennes campagnes (mois)</label><input class="input" id="dm" name="months" type="number" min="1" max="60" value="{{ months }}" required></div>
+  <div class="field"><label for="dd">Rester connecté (jours)</label><input class="input" id="dd" name="days" type="number" min="1" max="365" value="{{ days }}" required></div>
+  <p class="muted">Plus c'est long, moins il y a de codes à envoyer.</p>
+  <div class="field"><label for="dc">Contact pour les questions sur les données</label><input class="input" id="dc" name="contact" value="{{ who }}" placeholder="contact@exemple.fr" maxlength="120"></div>
+  <button class="btn">Enregistrer</button></form></section></article>
+<article class="card"><header><h2>Texte de la page</h2><p>Une ligne qui commence par # est un titre, par - un élément de liste.</p></header><section>
+<form method="post" action="/admin/donnees/texte" class="stack">
+  <div class="field"><label for="dt">Texte</label><textarea class="textarea" id="dt" name="text" rows="16" maxlength="8000">{{ text }}</textarea></div>
+  <div class="vars" aria-label="Informations à insérer">{% for v, help in vars.items() %}<button type="button" class="btn" data-variant="outline" data-size="sm" data-insert="{{ '{' ~ v ~ '}' }}">{{ help }}</button>{% endfor %}</div>
+  <p class="muted">Ces informations se mettent à jour toutes seules. Si tu écris une durée à la main, elle ne changera pas le fonctionnement du site.</p>
+  <div class="acts"><button class="btn">Enregistrer</button>{% if custom %}<button class="btn" data-variant="ghost" name="action" value="reset">Texte d'origine</button>{% endif %}</div></form></section></article>
+<article class="card prose"><header><h2>Aperçu</h2></header><section>{% include "_policy.html" %}</section></article>
+{% endblock %}

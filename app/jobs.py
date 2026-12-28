@@ -4,7 +4,7 @@ import time
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from . import core, db, mail, privacy, sms, texts
+from . import channels, core, db, mail, privacy, sms, texts
 
 log = logging.getLogger("uvicorn.error")
 PARIS = ZoneInfo("Europe/Paris")
@@ -29,8 +29,8 @@ def claim(con, cid: int, key: str, uid: int = 0) -> bool:
 
 
 def _message(c, key: str, user, cents: int = 0) -> tuple[str, str]:
-    """(destinataire, texte), par SMS ou e-mail selon le choix de la personne."""
-    to = privacy.contact(user)
+    """(destinataire, texte), par SMS ou e-mail ; destinataire vide si injoignable."""
+    to = channels.contact(user)
     return to, texts.build(key, user["name"], "@" in to, date=core.fr(core.window(c)[1]), retrait=core.fr(c["pickup"]),
                        montant=f"{cents // 100},{cents % 100:02d} euros" if cents else "")
 
@@ -129,6 +129,8 @@ def due_messages() -> list[tuple[str, str]]:
 
 def deliver(messages: list[tuple[str, str]]) -> None:
     for to, text in messages:
+        if not to:
+            continue
         if "@" in to:
             mail.send(to, text)
         else:

@@ -4,20 +4,21 @@ import hmac
 import secrets
 import time
 
-from . import config, db, texts
+from . import config, db, policy, texts
 
-CODE_TTL, MAX_ATTEMPTS, SESSION_TTL = 600, 5, 90 * 86400
+CODE_TTL, MAX_ATTEMPTS = 600, 5
+WHO = "(phone=? OR (email<>'' AND email=?))"   # numéro ou e-mail
 
 
 def h(s: str) -> str:
     return hashlib.sha256(s.encode()).hexdigest()
 
 
-def create_login(phone: str, by_mail: bool = False) -> str | None:
+def create_login(who: str, by_mail: bool = False) -> str | None:
     """Prépare un code et renvoie le SMS, ou None (numéro inconnu ou trop de demandes)."""
     now = time.time()
     with db.write() as con:
-        u = con.execute("SELECT * FROM users WHERE phone=? AND active=1", (phone,)).fetchone()
+        u = con.execute(f"SELECT * FROM users WHERE {WHO} AND active=1", (who, who)).fetchone()
         if not u:
             return None
         recent = [r[0] for r in con.execute(
@@ -31,29 +32,31 @@ def create_login(phone: str, by_mail: bool = False) -> str | None:
     return texts.build("code", u["name"], by_mail, code=code, lien=f"{config.BASE_URL}/lien/{link}")
 
 
-def _session(con, user_id: int) -> str:
+def _session(con, user_id: int, days: int) -> str:
     token = secrets.token_urlsafe(32)
     con.execute("DELETE FROM sessions WHERE expires_at<?", (time.time(),))
-    con.execute("INSERT INTO sessions VALUES(?,?,?)", (h(token), user_id, time.time() + SESSION_TTL))
+    con.execute("INSERT INTO sessions VALUES(?,?,?)", (h(token), user_id, time.time() + days * 86400))
     return token
 
 
-def check_code(phone: str, code: str) -> str | None:
+def check_code(who: str, code: str) -> str | None:
+    days = policy.session_days()
     with db.write() as con:
         r = con.execute(
-            "SELECT l.* FROM logins l JOIN users u ON u.id=l.user_id WHERE u.phone=? AND u.active=1"
+            f"SELECT l.* FROM logins l JOIN users u ON u.id=l.user_id WHERE {WHO} AND u.active=1"
             " AND used=0 AND attempts<? AND created_at>? ORDER BY l.id DESC LIMIT 1",
-            (phone, MAX_ATTEMPTS, time.time() - CODE_TTL)).fetchone()
+            (who, who, MAX_ATTEMPTS, time.time() - CODE_TTL)).fetchone()
         if not r:
             return None
         if not hmac.compare_digest(r["code_hash"], h(code.replace(" ", ""))):
             con.execute("UPDATE logins SET attempts=attempts+1 WHERE id=?", (r["id"],))
             return None
         con.execute("UPDATE logins SET used=1 WHERE id=?", (r["id"],))
-        return _session(con, r["user_id"])
+        return _session(con, r["user_id"], days)
 
 
 def check_link(link: str) -> str | None:
+    days = policy.session_days()
     with db.write() as con:
         r = con.execute(
             "SELECT l.* FROM logins l JOIN users u ON u.id=l.user_id WHERE link_hash=? AND u.active=1"
@@ -61,7 +64,7 @@ def check_link(link: str) -> str | None:
         if not r:
             return None
         con.execute("UPDATE logins SET used=1 WHERE id=?", (r["id"],))
-        return _session(con, r["user_id"])
+        return _session(con, r["user_id"], days)
 
 
 def user_for(token: str | None):

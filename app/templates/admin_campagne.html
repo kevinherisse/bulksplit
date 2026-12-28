@@ -23,10 +23,10 @@
     {% if c.phase != 'ouverte' %}<button class="btn" data-variant="outline" name="step" value="-1">Revenir à l'étape précédente</button>{% endif %}
   </form>{% endif %}
   {% if c.phase == 'commandee' %}<a class="btn" href="/admin/retrait">Liste pour le jour du retrait</a>{% endif %}
-  {% if notified %}<p class="muted">Groupe prévenu par SMS pour cette étape.</p>
+  {% if notified %}<p class="muted">Groupe prévenu pour cette étape.</p>
   {% else %}<form method="post" action="/admin/prevenir" class="stack"><input type="hidden" name="cid" value="{{ c.id }}">
-    <button class="btn" data-variant="secondary">Prévenir par SMS{{ ' maintenant' if auto_soon }}</button></form>
-    {% if auto_soon %}<p class="muted">{% if c.phase == 'ouverte' and closed_reason(c) %}Sinon, SMS automatique le jour de l'ouverture, dès 9 h.{% else %}Sinon, SMS automatique dans quelques minutes (entre 9 h et 20 h).{% endif %}</p>{% endif %}{% endif %}
+    <button class="btn" data-variant="secondary">Prévenir le groupe{{ ' maintenant' if auto_soon }}</button></form>
+    {% if auto_soon %}<p class="muted">{% if c.phase == 'ouverte' and closed_reason(c) %}Sinon, message automatique le jour de l'ouverture, dès 9 h.{% else %}Sinon, message automatique dans quelques minutes (entre 9 h et 20 h).{% endif %}</p>{% endif %}{% endif %}
 </section></article>
 {% if c.phase != 'commandee' %}<article class="card"><header><h2>Réglages</h2><p>L'ajustement et le paiement s'ouvrent seuls à leur date de début. Le paiement attend que toutes les caisses soient pleines.</p></header><section>{{ campaign_form(c, 'Enregistrer') }}</section></article>{% endif %}
 {% if c.phase in ('paiement','commandee') %}<article class="card"><header><h2>Caisses à commander</h2></header><section><ul class="lines">

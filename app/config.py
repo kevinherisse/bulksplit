@@ -12,6 +12,7 @@ BASE_URL = env("BASE_URL", "http://localhost:8000").rstrip("/")
 SITE_NAME = env("SITE_NAME")[:40]
 ADMIN_NAME = env("ADMIN_NAME", "Admin")
 ADMIN_PHONE = env("ADMIN_PHONE")
+ADMIN_EMAIL = env("ADMIN_EMAIL").lower()
 
 SMS_MODE = env("SMS_MODE", "console")  # console | ovh
 OVH_APP_KEY = env("OVH_APP_KEY")

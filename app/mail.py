@@ -15,7 +15,7 @@ def enabled() -> bool:
 
 
 def valid(address: str) -> str:
-    address = address.strip()
+    address = address.strip().lower()
     if len(address) > 254 or not re.fullmatch(r"[^\s@<>,;:\"()]+@[^\s@<>,;:\"()]+\.[^\s@<>,;:\"().]+", address):
         raise core.Refus("Cette adresse e-mail n'est pas valide.")
     return address

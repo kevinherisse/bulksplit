@@ -94,3 +94,6 @@ nav.tabs{grid-template-columns:repeat(4,auto);justify-content:stretch}nav.tabs>a
 main:has(#live){padding-bottom:2rem}.ask-mail{border:2px solid var(--primary)}
 .prose h2{font-size:1.0625rem;font-weight:650;margin:1.25rem 0 .25rem}.prose h2:first-child{margin-top:0}.prose p{margin:.25rem 0}.prose ul{margin:.25rem 0;padding-left:1.1rem;list-style:disc}.prose li{margin:.35rem 0}
 .ask-mail form>.btn{width:100%}
+.choice{align-items:flex-start}.choice .input{margin-top:.2rem;flex:none}.choice small{display:block;font-weight:400}.choice:has(:disabled){opacity:.5}
+.apercu p{white-space:pre-line}nav.tabs>a{font-size:.875rem;padding-inline:.25rem}
+.input[type=radio]{min-height:0;width:1.15rem;height:1.15rem}.choice{gap:.75rem}

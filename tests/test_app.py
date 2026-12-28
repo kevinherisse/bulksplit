@@ -7,13 +7,14 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import auth, config, core, db, jobs, look, mail, main, privacy, sms, texts
+from app import auth, channels, config, core, db, jobs, look, mail, main, policy, privacy, sms, texts
 
 
 @pytest.fixture
 def base(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "t.db"))
     monkeypatch.setattr(config, "ADMIN_PHONE", "0600000000")
+    monkeypatch.setattr(config, "ADMIN_EMAIL", "")
     monkeypatch.setattr(config, "SMS_MODE", "console")
     monkeypatch.setattr(config, "OVH_SENDER", "")
     monkeypatch.setattr(config, "SITE_NAME", "")
@@ -265,7 +266,7 @@ def test_edit_users(base):
     assert q("SELECT is_admin FROM users WHERE id=1") == 1
     main.edit_user(1, "Alice", "0611111111", False, by=1)
     assert q("SELECT is_admin FROM users WHERE id=1") == 1  # on garde ses propres droits
-    with pytest.raises(core.Refus, match="pris"):
+    with pytest.raises(core.Refus, match="déjà utilisé"):
         main.edit_user(1, "Alice", "0600000102", True, by=2)
 
 
@@ -681,3 +682,82 @@ def test_purge_old_campaigns(base):
     privacy.purge()
     assert q("SELECT COUNT(*) FROM campaigns") == 1 and q("SELECT COUNT(*) FROM orders") == 0
     assert q("SELECT COUNT(*) FROM products") == 1 and q("SELECT COUNT(*) FROM payments") == 0
+
+
+def test_email_only(tmp_path, monkeypatch):
+    mails = []
+    for k, v in {"DB_PATH": str(tmp_path / "e.db"), "ADMIN_PHONE": "", "ADMIN_EMAIL": "kevin@exemple.fr",
+                 "ADMIN_NAME": "Kévin", "MAIL_MODE": "console", "SMS_MODE": "console", "OVH_SENDER": ""}.items():
+        monkeypatch.setattr(config, k, v)
+    monkeypatch.setattr(mail, "send", lambda to, m: mails.append((to, m)))
+    monkeypatch.setattr(sms, "send", lambda *a, **k: pytest.fail("aucun SMS attendu"))
+    with TestClient(main.app) as web:
+        assert channels.mode() == "email" and "Adresse e-mail" in web.get("/connexion").text
+        assert web.post("/connexion", data={"phone": "0612345678"}).status_code == 400
+        web.post("/connexion", data={"phone": "Kevin@Exemple.fr"})
+        code = re.search(r"\d{6}", mails[0][1]).group()
+        assert "Rien en cours" in web.post("/connexion/code", data={"phone": "kevin@exemple.fr", "code": code}).text
+        assert web.post("/admin/utilisateur", data={"name": "Léa"}).status_code == 409
+        web.post("/admin/utilisateur", data={"name": "Léa", "email": "lea@exemple.fr", "welcome": "1"})
+        assert mails[-1][0] == "lea@exemple.fr" and config.BASE_URL in mails[-1][1]
+        web.post("/admin/utilisateur", data={"uid": 2, "name": "Léa B", "email": "lea@exemple.fr"})
+        web.post("/admin/sms", data={"key": "ouverte", "text": "Ouvert ! {lien}", "auto": "1"})
+        web.post("/admin/commande", data={"name": "Janvier"})
+        web.post("/admin/prevenir", data={"cid": 1})
+        assert {m[0] for m in mails[-2:]} == {"kevin@exemple.fr", "lea@exemple.fr"}
+        for url in ("/", "/moi", "/confidentialite", *main.TABS.values()):
+            html = web.get(url).text
+            assert "None" not in html and "+33" not in html
+        assert web.post("/moi/sms").status_code == 409
+
+
+def test_switching_channels_never_locks_out(base, monkeypatch):
+    with pytest.raises(core.Refus, match="configuré"):
+        channels.set_mode("email")
+    monkeypatch.setattr(config, "MAIL_MODE", "console")
+    assert channels.mode() == "both"
+    with pytest.raises(core.Refus, match="Ami1"):
+        channels.set_mode("email")
+    with db.write() as con:
+        con.execute("UPDATE users SET email='u'||id||'@exemple.fr'")
+    channels.set_mode("email")
+    with db.read() as con:
+        u = con.execute("SELECT * FROM users WHERE id=1").fetchone()
+    assert channels.contact(u) == "u1@exemple.fr"
+    channels.set_mode("both")
+    assert channels.contact(u) == "+33600000101"                           # n'a pas choisi l'e-mail
+    channels.set_mode("sms")
+    with pytest.raises(core.Refus):
+        privacy.ask_email(1, "x@exemple.fr")
+    main.edit_user(1, "Ami1", "0600000101", False, by=2)
+    assert q("SELECT email FROM users WHERE id=1") == "u1@exemple.fr"       # champ masqué conservé
+
+
+def test_policy_is_editable_and_applied(base):
+    with TestClient(main.app) as web:
+        assert web.get("/admin/donnees").url.path == "/connexion"
+        web.cookies.set(main.COOKIE, auth.check_code("+33600000000", code_of("+33600000000")))
+        web.post("/admin/donnees", data={"contact": "rgpd@exemple.fr", "months": 6, "days": 30})
+        html = web.get("/confidentialite").text
+        assert "rgpd@exemple.fr" in html and "6 mois" in html and "30 jours" in html and "{" not in html
+        assert q("SELECT MAX(expires_at) FROM sessions") <= core.time.time() + 30 * 86400 + 5
+        for bad in ({"months": 0, "days": 30}, {"months": 6, "days": 999}):
+            assert web.post("/admin/donnees", data=bad).status_code == 409
+        r = web.post("/admin/donnees/texte", data={"text": "Mon brouillon {inconnu}"})
+        assert r.status_code == 409 and "Mon brouillon" in r.text
+        web.post("/admin/donnees/texte", data={"text": "# Titre\n- un\n- deux\n<script>x</script> gardé {mois}"})
+        html = web.get("/confidentialite").text
+        assert "<h2>Titre</h2><ul><li>un</li><li>deux</li></ul>" in html
+        assert "&lt;script&gt;" in html and "gardé 6 mois" in html
+        web.post("/admin/donnees/texte", data={"action": "reset"})
+        assert policy.text() == policy.DEFAULT
+    take(1, 9)
+    core.move_phase(1, "ouverte", 1)
+    core.move_phase(1, "ajustement", 1)
+    core.set_payment(1, 1, "cash")
+    core.move_phase(1, "paiement", 1)
+    with db.write() as con:
+        con.execute("UPDATE campaigns SET phase_at=?", (core.time.time() - 200 * 86400,))
+    core.new_campaign("Suivante")
+    privacy.purge()                                                        # 200 jours > 6 mois
+    assert q("SELECT COUNT(*) FROM campaigns") == 1

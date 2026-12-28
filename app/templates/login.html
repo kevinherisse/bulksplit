@@ -4,23 +4,23 @@
   <p class="brand big"><i></i><span>{{ site_name.partition(' ')[0] }} <span class="nom">{{ site_name.partition(' ')[2] }}</span></span></p>
   <div class="card">
   {% if step == "phone" %}
-    <header><h2>Connexion</h2><p>Entre ton numéro, tu recevras un code.</p></header>
+    <header><h2>Connexion</h2><p>Entre {{ {'sms':'ton numéro','email':'ton adresse e-mail','both':'ton numéro ou ton adresse e-mail'}[mode] }}, tu recevras un code.</p></header>
     <section><form method="post" action="/connexion" class="stack">
       {% if error %}<div class="alert" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div>{% endif %}
-      <div class="field"><label for="phone">Numéro de téléphone</label>
-        <input class="input" id="phone" name="phone" type="tel" autocomplete="tel" placeholder="06 12 34 56 78" value="{{ phone or '' }}" required autofocus></div>
+      <div class="field"><label for="phone">{{ {'sms':'Numéro de téléphone','email':'Adresse e-mail','both':'Numéro ou e-mail'}[mode] }}</label>
+        <input class="input" id="phone" name="phone" type="{{ {'sms':'tel','email':'email','both':'text'}[mode] }}" autocomplete="{{ {'sms':'tel','email':'email','both':'username'}[mode] }}" autocapitalize="none" placeholder="{{ 'prenom@exemple.fr' if mode == 'email' else '06 12 34 56 78' }}" value="{{ phone or '' }}" required autofocus></div>
       <button class="btn" data-size="lg">Recevoir mon code</button>
     </form></section>
   {% elif step == "code" %}
-    <header><h2>Ton code</h2><p>Si le {{ phone }} est inscrit, un code vient de partir par SMS{% if config.OVH_SENDER %} de {{ config.OVH_SENDER }}{% else %} (numéro à 5 chiffres){% endif %}{% if mail_on and not by_sms %}, ou par e-mail si tu l'as choisi{% endif %}.</p></header>
+    <header><h2>Ton code</h2><p>Si {{ phone }} est inscrit, un code vient de partir {% if '@' in phone %}par e-mail. Pense à regarder dans les indésirables{% else %}par SMS{% if config.OVH_SENDER %} de {{ config.OVH_SENDER }}{% else %} (numéro à 5 chiffres){% endif %}{% if mode == 'both' and not by_sms %}, ou par e-mail si tu l'as choisi{% endif %}{% endif %}.</p></header>
     <section><form method="post" action="/connexion/code" class="stack">
       {% if error %}<div class="alert" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div>{% endif %}
       <input type="hidden" name="phone" value="{{ phone }}">
       <div class="field"><label for="code">Code à 6 chiffres</label>
         <input class="input code" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required autofocus></div>
       <button class="btn" data-size="lg">Me connecter</button>
-      <a class="btn" data-variant="link" href="/connexion">Changer de numéro ou redemander un code</a>
-    </form>{% if mail_on and not by_sms %}<form method="post" action="/connexion" class="stack"><input type="hidden" name="phone" value="{{ phone }}"><input type="hidden" name="by_sms" value="1"><button class="btn" data-variant="link">Recevoir plutôt un SMS (après 45 s)</button></form>{% endif %}</section>
+      <a class="btn" data-variant="link" href="/connexion">Corriger ou redemander un code</a>
+    </form>{% if mode == 'both' and not by_sms and '@' not in phone %}<form method="post" action="/connexion" class="stack"><input type="hidden" name="phone" value="{{ phone }}"><input type="hidden" name="by_sms" value="1"><button class="btn" data-variant="link">Recevoir plutôt un SMS (après 45 s)</button></form>{% endif %}</section>
   {% else %}
     <header><h2>Bienvenue</h2><p>Un dernier appui pour te connecter.</p></header>
     <section><form method="post" action="/lien/{{ link }}" class="stack"><button class="btn" data-size="lg">Me connecter</button></form></section>
