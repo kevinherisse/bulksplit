@@ -442,13 +442,13 @@ def a_user_remove(request: Request, uid: int, user=Depends(admin)):
 def render_sms(request, user, draft=("", ""), **kw):
     messages = []
     with db.read() as con:
-        off = {r["key"] for r in con.execute("SELECT key FROM sms_off")}
+        auto = {key: jobs.is_auto(con, key) for key in texts.TITLES}
     for key, title in texts.TITLES.items():
         text, preview = texts.current(key), texts.sample(key, user["name"])
         allowed = [(v, h) for v, h in texts.VARS.items()
                    if v in texts.ALLOWED[key] and (v != "lien" or texts.links_allowed())]
         messages.append({"key": key, "title": title, "text": draft[1] if draft[0] == key else text, "preview": preview, "vars": allowed,
-                         "parts": sms.parts(preview), "when": texts.WHEN[key], "auto": key not in off, "custom": text != texts.default(key)})
+                         "parts": sms.parts(preview), "when": texts.WHEN[key], "auto": auto[key], "custom": text != texts.default(key)})
     return render_admin(request, user, "sms", messages=messages, links=texts.links_allowed(),
                         spent=sms.spent(), **kw)
 
@@ -464,9 +464,7 @@ def a_sms(request: Request, tasks: BackgroundTasks, key: str = Form(...), text: 
     try:
         texts.save(key, "" if action == "reset" else text)
         with db.write() as con:
-            con.execute("DELETE FROM sms_off WHERE key=?", (key,))
-            if not auto and key != "code":
-                con.execute("INSERT INTO sms_off VALUES(?)", (key,))
+            con.execute("INSERT OR REPLACE INTO sms_auto VALUES(?,?)", (key, int(bool(auto) or key == "code")))
     except Refus as e:
         return render_sms(request, user, error=str(e), status=409, draft=(key, text))
     if action == "test":

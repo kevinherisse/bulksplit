@@ -9,6 +9,7 @@ from . import core, db, sms, texts
 log = logging.getLogger("uvicorn.error")
 PARIS = ZoneInfo("Europe/Paris")
 DELAY = 600            # 10 min pour corriger un changement d'étape fait par erreur
+OFF_BY_DEFAULT = {"recu"}   # déjà visible sur le site, chaque SMS coûte
 OPEN, CLOSE = 9, 20    # aucun envoi automatique la nuit
 
 
@@ -17,7 +18,8 @@ def now() -> datetime:
 
 
 def is_auto(con, key: str) -> bool:
-    return not con.execute("SELECT 1 FROM sms_off WHERE key=?", (key,)).fetchone()
+    r = con.execute("SELECT enabled FROM sms_auto WHERE key=?", (key,)).fetchone()
+    return bool(r["enabled"]) if r else key not in OFF_BY_DEFAULT
 
 
 def claim(con, cid: int, key: str, uid: int = 0) -> bool:
@@ -101,6 +103,10 @@ def auto_notice(con, c) -> str:
             return "soon"
         if not con.execute("SELECT 1 FROM products WHERE campaign_id=?", (c["id"],)).fetchone():
             return ""
+    if c["phase"] == "ajustement" and all(
+            core.fill(core.formats(con, p["id"]), core._total(con, p["id"]))["ok"]
+            for p in con.execute("SELECT id FROM products WHERE campaign_id=?", (c["id"],)).fetchall()):
+        return ""                              # toutes les caisses tombent juste : rien à demander
     return "now" if time.time() - c["phase_at"] >= DELAY and OPEN <= now().hour < CLOSE else "soon"
 
 

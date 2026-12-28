@@ -547,11 +547,11 @@ def test_automatic_journey(base, monkeypatch):
     core.edit_campaign(1, "T", {"order_start": "2027-01-03"})
     assert at(2, 12) == 0 and at(3, 7) == 0 and at(3, 9, 1) == 30
     take(1, 8)
-    take(2, 1)
     core.move_phase(1, "ouverte", 1)
     assert at(3, 9, 5) == 0 and at(3, 9, 12) == 30         # 10 min de marge
     core.move_phase(1, "ajustement", -1)
     core.move_phase(1, "ouverte", 1)
+    take(2, 1)
     assert at(3, 10) == 0                                  # retour en arrière : pas de doublon
     core.move_phase(1, "ajustement", 1)
     assert at(3, 11) == 2 and "22,22 euros" in sent[0][1]
@@ -559,6 +559,9 @@ def test_automatic_journey(base, monkeypatch):
     assert at(3, 19) == 0 and at(4, 8) == 0
     assert at(4, 9) == 1 and sent[0][0] == "101"           # J+1, sauf ceux qui ont annoncé
     core.set_payment(1, 1, "cash")
+    assert jobs.receipt(1, 1) == []                        # désactivé par défaut
+    with db.write() as con:
+        con.execute("INSERT INTO sms_auto VALUES('recu', 1)")
     assert len(jobs.receipt(1, 1)) == 1 and jobs.receipt(1, 1) == [] and jobs.receipt(1, 2) == []
     core.set_payment(1, 2, "virement")
     core.move_phase(1, "paiement", 1)
@@ -595,3 +598,15 @@ def test_notices_keep_room_for_codes(base, monkeypatch):
     monkeypatch.setattr(config, "SMS_DAILY_LIMIT", 21)
     assert sms.send("+336", "a", reserve=20) and not sms.send("+336", "a", reserve=20)
     assert sms.send("+336", "code")
+
+
+def test_no_adjustment_sms_when_nothing_to_fill(base, monkeypatch):
+    monkeypatch.setattr(jobs, "DELAY", 0)
+    monkeypatch.setattr(jobs, "OPEN", 0)
+    monkeypatch.setattr(jobs, "CLOSE", 24)
+    take(1, 9)
+    core.move_phase(1, "ouverte", 1)
+    assert jobs.due_messages() == []
+    core.unlock(1)
+    core.change_qty(1, 1, -1)
+    assert len(jobs.due_messages()) == 30

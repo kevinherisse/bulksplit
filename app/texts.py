@@ -9,9 +9,9 @@ TITLES = {"bienvenue": "Bienvenue", "code": "Code de connexion", "ouverte": "Dé
           "retrait": "Rappel de retrait"}
 WHEN = {"bienvenue": "Quand tu ajoutes quelqu'un", "code": "À chaque connexion",
         "ouverte": "À la date de début des commandes, dès 9 h",
-        "ajustement": "10 minutes après le début de l'étape", "paiement": "10 minutes après le début de l'étape",
+        "ajustement": "10 minutes après le début de l'étape, seulement s'il reste des caisses à compléter", "paiement": "10 minutes après le début de l'étape",
         "rappel": "Le lendemain de la demande, à ceux qui n'ont pas payé",
-        "recu": "Quand tu coches une avance comme reçue",
+        "recu": "Quand tu coches une avance comme reçue. Désactivé par défaut : c'est déjà affiché sur le site",
         "commandee": "10 minutes après avoir marqué la campagne comme commandée",
         "retrait": "Le lendemain du retrait, à ceux dont la liste n'est pas entièrement cochée"}
 VARS = {"prenom": "prénom de la personne", "campagne": "nom de la campagne", "site": "nom du site",
