@@ -407,13 +407,12 @@ def set_payment(cid: int, uid: int, method: str) -> None:
 
 
 def picture(size: int, total: int, mine: int) -> dict:
-    """Dessin des caisses du plus grand format : gros ronds pleins, puis petits ronds.
+    """Dessin : une boîte par caisse pleine (du plus grand format), puis la caisse en cours.
 
-    `full` donne ma part (en %) dans chaque caisse pleine ; mes unités sont placées en premier.
+    Mes unités sont montrées d'abord dans la caisse en cours, là où l'on peut encore agir.
     """
     n, rest = divmod(total, size)
-    return {"size": size, "rest": rest, "rest_mine": max(mine - n * size, 0),
-            "full": [round(100 * min(max(mine - i * size, 0), size) / size) for i in range(n)]}
+    return {"size": size, "full": n, "rest": rest, "rest_mine": min(mine, rest)}
 
 
 def board(con, uid: int) -> dict:

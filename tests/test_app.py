@@ -373,7 +373,7 @@ def test_photo_and_color(base):
 
 
 def test_picture():
-    assert core.picture(9, 17, 6) == {"size": 9, "rest": 8, "rest_mine": 0, "full": [67]}
-    assert core.picture(9, 18, 12) == {"size": 9, "rest": 0, "rest_mine": 0, "full": [100, 33]}
-    assert core.picture(9, 13, 11) == {"size": 9, "rest": 4, "rest_mine": 2, "full": [100]}
-    assert core.picture(9, 0, 0)["full"] == []
+    assert core.picture(9, 17, 6) == {"size": 9, "full": 1, "rest": 8, "rest_mine": 6}
+    assert core.picture(9, 18, 12) == {"size": 9, "full": 2, "rest": 0, "rest_mine": 0}
+    assert core.picture(9, 13, 11)["rest_mine"] == 4
+    assert core.picture(9, 0, 0)["full"] == 0

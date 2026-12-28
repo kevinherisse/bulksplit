@@ -19,7 +19,7 @@
     <header>{% include "_thumb.html" %}<div><h2>{{ p.name }}</h2><p>{{ 'Caisses' if p.formats|length > 1 else 'Caisse' }} : {% for k, v in p.formats %}{{ k }} {{ p.unit }} à {{ v|euros }}{{ ', ' if not loop.last }}{% endfor %}</p></div></header>
     <section>
       <div class="crates" role="img" aria-label="{{ p.total }} sur {{ p.target }} {{ p.unit }}, dont {{ p.mine }} pour toi">
-        {% for part in p.full %}<b class="full" style="--part:{{ part }}%"><span>1<small>📦</small></span></b>{% endfor %}
+        {% if p.full %}<span class="boxes">{{ '📦' * p.full }}</span>{% endif %}
         {% if p.rest or not p.full %}{% if p.size <= 60 %}<div class="crate">
           {%- for i in range(p.size) %}<i class="{{ 'me' if i < p.rest_mine else 'in' if i < p.rest else '' }}"></i>{% endfor -%}
         </div>{% else %}<progress max="{{ p.size }}" value="{{ p.rest }}">{{ p.rest }}</progress>{% endif %}{% endif %}
