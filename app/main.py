@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse,
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import auth, config, core, db, look, sms
+from . import auth, config, core, db, look, sms, texts
 from .core import Refus
 
 HERE = Path(__file__).parent
@@ -231,16 +231,17 @@ def photo_file(pid: int, user=Depends(me)):
 
 # --- Administration ----------------------------------------------------------
 
-TABS = {"campagne": "/admin", "produits": "/admin/produits", "utilisateurs": "/admin/utilisateurs"}
+TABS = {"campagne": "/admin", "produits": "/admin/produits", "utilisateurs": "/admin/utilisateurs",
+        "sms": "/admin/sms"}
 
 
-def render_admin(request, user, tab="campagne", error="", done="", status=200):
+def render_admin(request, user, tab="campagne", error="", done="", status=200, **extra):
     core.sync()
     with db.read() as con:
         data = core.board(con, user["id"])
         users = con.execute("SELECT * FROM users WHERE active=1 ORDER BY name").fetchall()
     return page(request, f"admin_{tab}.html", status, user=user, users=users, tab=tab, TABS=TABS,
-                error=error, done=done, **data)
+                error=error, done=done, **data, **extra)
 
 
 def act(request, user, tab, fn, *args):
@@ -417,12 +418,33 @@ def a_user_remove(request: Request, uid: int, user=Depends(admin)):
     return act(request, user, "utilisateurs", remove_user, uid, user["id"])
 
 
-TEXTS = {
-    "ouverte": "les commandes sont ouvertes",
-    "ajustement": "place aux ajustements pour remplir les caisses",
-    "paiement": "les caisses sont bouclées, tu peux avancer ta part",
-    "commandee": "la commande est passée",
-}
+def render_sms(request, user, draft=("", ""), **kw):
+    messages = []
+    for key, title in texts.TITLES.items():
+        text, preview = texts.current(key), texts.sample(key, user["name"])
+        allowed = [(v, h) for v, h in texts.VARS.items()
+                   if v in texts.ALLOWED[key] and (v != "lien" or texts.links_allowed())]
+        messages.append({"key": key, "title": title, "text": draft[1] if draft[0] == key else text, "preview": preview, "vars": allowed,
+                         "parts": texts.parts(preview), "custom": text != texts.default(key)})
+    return render_admin(request, user, "sms", messages=messages, links=texts.links_allowed(), **kw)
+
+
+@app.get("/admin/sms", response_class=HTMLResponse)
+def admin_sms(request: Request, user=Depends(admin)):
+    return render_sms(request, user)
+
+
+@app.post("/admin/sms")
+def a_sms(request: Request, tasks: BackgroundTasks, key: str = Form(...), text: str = Form(""),
+          action: str = Form(""), user=Depends(admin)):
+    try:
+        texts.save(key, "" if action == "reset" else text)
+    except Refus as e:
+        return render_sms(request, user, error=str(e), status=409, draft=(key, text))
+    if action == "test":
+        tasks.add_task(sms.send, user["phone"], texts.sample(key, user["name"]))
+        return render_sms(request, user, done="Enregistré. L'exemple part vers ton numéro.")
+    return RedirectResponse(f"/admin/sms#{key}", 303)
 
 
 @app.post("/admin/prevenir")
@@ -434,15 +456,15 @@ def a_notify(request: Request, tasks: BackgroundTasks, cid: int = Form(...), use
         else:
             con.execute("UPDATE campaigns SET notified_phase=phase WHERE id=?", (cid,))
             # Au début on invite tout le monde, ensuite seulement les participants.
-            ids = {s["id"] for s in core.shares(con, cid)}
+            ids = {s["id"]: s["total"] for s in core.shares(con, cid)}
             targets = [u for u in con.execute("SELECT * FROM users WHERE active=1").fetchall()
                        if c["phase"] in ("ouverte", "ajustement") or u["id"] in ids]
     if not targets:
         return render_admin(request, user, error="Le groupe est déjà prévenu pour cette étape.", status=409)
     for u in targets:
-        msg = f"Bonjour {u['name'].split()[0][:20]}, {TEXTS[c['phase']]} ({c['name'][:30]})."
-        if end := jour(core.window(c)[1]):
-            msg += f" Jusqu'au {end}."
+        due = ids.get(u["id"])
+        msg = texts.build(c["phase"], u["name"], date=jour(core.window(c)[1]), retrait=jour(c["pickup"]),
+                          montant=euros(due) if due else "")
         tasks.add_task(sms.send, u["phone"], msg)
     return render_admin(request, user, done=f"{len(targets)} SMS en cours d'envoi.")
 

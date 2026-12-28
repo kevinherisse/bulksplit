@@ -1,0 +1,99 @@
+"""Textes des SMS, modifiables par l'admin."""
+import re
+
+from . import config, core, db, sms
+
+TITLES = {"code": "Code de connexion", "ouverte": "Ouverture des commandes",
+          "ajustement": "Début de l'ajustement", "paiement": "Demande d'avance",
+          "commandee": "Commande passée"}
+VARS = {"prenom": "prénom de la personne", "campagne": "nom de la campagne", "site": "nom du site",
+        "lien": "lien vers le site", "code": "code à 6 chiffres", "date": "fin de l'étape",
+        "montant": "somme à avancer", "retrait": "date de retrait", "organisateur": "ton prénom"}
+ALLOWED = {k: {"prenom", "campagne", "site", "lien", "organisateur"} for k in TITLES}
+ALLOWED["code"] |= {"code"}
+ALLOWED["ouverte"] |= {"date", "retrait"}
+ALLOWED["ajustement"] |= {"date", "retrait"}
+ALLOWED["paiement"] |= {"date", "montant", "retrait"}
+ALLOWED["commandee"] |= {"retrait"}
+DEFAULTS = {
+    "code": "Bonjour {prenom}, {code} est ton code. {site}, valable 10 min.",
+    "ouverte": "Bonjour {prenom}, les commandes sont ouvertes : {campagne}.[ Jusqu'au {date}.]",
+    "ajustement": "Bonjour {prenom}, aide-nous à remplir les caisses : {campagne}.[ Jusqu'au {date}.]",
+    "paiement": "Bonjour {prenom}, les caisses sont complètes ! Merci d'avancer {montant} à {organisateur}.",
+    "commandee": "Bonjour {prenom}, la commande est passée ![ Retrait prévu le {retrait}.]",
+}
+MAX_PARTS = 3
+
+
+def links_allowed() -> bool:
+    """OVH bloque les SMS avec un lien quand ils partent du numéro court."""
+    return bool(config.OVH_SENDER)
+
+
+def default(key: str) -> str:
+    text = DEFAULTS[key]
+    if links_allowed():
+        text += " Ou ouvre {lien}" if key == "code" else " {lien}"
+    return text
+
+
+def current(key: str) -> str:
+    with db.read() as con:
+        r = con.execute("SELECT text FROM sms_texts WHERE key=?", (key,)).fetchone()
+    return r["text"] if r else default(key)
+
+
+def fill(text: str, values: dict) -> str:
+    def put(part: str) -> str:
+        return re.sub(r"\{(\w+)\}", lambda m: str(values.get(m[1], "")), part)
+
+    def optional(m) -> str:                    # [ ... ] disparaît si une information manque
+        return put(m[1]) if all(values.get(v) for v in re.findall(r"\{(\w+)\}", m[1])) else ""
+    out = put(re.sub(r"\[([^\]]*)\]", optional, text))
+    return re.sub(r" {2,}", " ", sms.plain(out)).strip()
+
+
+def build(key: str, name: str, **values) -> str:
+    values = {"prenom": name.split()[0][:20], "campagne": core.order_name(), "site": core.site_name(),
+              "organisateur": config.ORGANIZER, "lien": config.BASE_URL, **values}
+    if not links_allowed():
+        values["lien"] = ""
+    return fill(current(key), values)
+
+
+def sample(key: str, name: str) -> str:
+    return build(key, name, code="123456", date="09/01/2027", montant="42,80 euros", retrait="16/01/2027",
+                 **({"lien": f"{config.BASE_URL}/lien/Xy7kQ2mP9sLw4RtZ"} if key == "code" else {}))
+
+
+def parts(message: str) -> int:
+    size = sum(2 if c in "[]{}\\~^|€" else 1 for c in message)
+    return 1 if size <= 160 else -(-size // 153)
+
+
+def save(key: str, text: str) -> None:
+    if key not in TITLES:
+        raise core.Refus("SMS inconnu.")
+    text = " ".join(text.split())
+    with db.write() as con:
+        if not text or text == default(key):
+            con.execute("DELETE FROM sms_texts WHERE key=?", (key,))
+            return
+        unknown = set(re.findall(r"\{([^}]*)\}", text)) - ALLOWED[key]
+        if unknown:
+            raise core.Refus(f"Ce SMS ne connaît pas : {', '.join('{' + u + '}' for u in sorted(unknown))}.")
+        bare = re.sub(r"\{\w+\}", "", text)
+        if "{" in bare or "}" in bare or re.sub(r"\[[^\[\]]*\]", "", bare).count("[") or \
+                re.sub(r"\[[^\[\]]*\]", "", bare).count("]"):
+            raise core.Refus("Une accolade ou un crochet n'est pas refermé.")
+        if key == "code" and "{code}" not in re.sub(r"\[[^\]]*\]", "", text):
+            raise core.Refus("Ce SMS doit contenir {code}, sinon personne ne pourra se connecter.")
+        if not links_allowed() and ("{lien}" in text or re.search(r"https?://|www\.", text, re.I)):
+            raise core.Refus("OVH bloque les liens envoyés depuis le numéro court. "
+                             "Fais d'abord valider un nom d'expéditeur, puis remplis OVH_SENDER.")
+        con.execute("INSERT INTO sms_texts VALUES(?,?) ON CONFLICT(key) DO UPDATE SET text=excluded.text",
+                    (key, text))
+        # Lecture dans la même transaction impossible ailleurs : on mesure ici avec des valeurs types.
+        size = parts(fill(text, {v: "x" * 24 for v in VARS} | {"lien": config.BASE_URL + "/lien/" + "x" * 16}))
+        if size > MAX_PARTS:
+            raise core.Refus(f"Trop long : ce texte partirait en {size} SMS par personne.")

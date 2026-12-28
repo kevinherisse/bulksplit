@@ -2,6 +2,7 @@
 import hashlib
 import json
 import logging
+import re
 import time
 import unicodedata
 
@@ -35,6 +36,7 @@ GSM = set("@£$¥èéùìòÇØøÅåÆæßÉ !\"#%&'()*+,-./:;<=>?¡¿ÄÖÑÜ�
 def plain(text: str) -> str:
     """Ne garde que l'alphabet SMS standard, sinon le message coûte plus cher."""
     text = text.replace("\u00a0", " ").replace("« ", '"').replace(" »", '"').replace("’", "'")
+    text = re.sub(r"\s*€", " euros", text)
     return "".join(c if c in GSM else unicodedata.normalize("NFKD", c).encode("ascii", "ignore").decode()
                    for c in text)
 

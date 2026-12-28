@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import auth, config, core, db, look, main, sms
+from app import auth, config, core, db, look, main, sms, texts
 
 
 @pytest.fixture
@@ -483,3 +483,36 @@ def test_todo_total_and_pickup(base):
         assert "0 personne" in web.get("/admin/retrait").text
         assert "1 personne servie sur 2" in web.post("/admin/retrait", data={"uid": 1, "pid": 1, "done": 1}).text
         assert "0 personne" in web.post("/admin/retrait", data={"uid": 1, "pid": 1, "done": 0}).text
+
+
+def test_sms_texts(base, monkeypatch):
+    assert "Jusqu" not in texts.build("ouverte", "Ami1", date="")
+    assert "Jusqu'au 05/01/2027." in texts.build("ouverte", "Ami1", date="05/01/2027")
+    texts.save("paiement", "Coucou {prenom}, {montant} stp 🍊")
+    assert texts.build("paiement", "Zoé Durand", montant="42,80 €") == "Coucou Zoé, 42,80 euros stp"
+    for key, bad in (("code", "Salut"), ("code", "[{code}]"), ("ouverte", "{montant}"), ("ouverte", "{prenom"),
+                     ("ouverte", "Va sur {lien}"), ("ouverte", "https://x.fr"), ("ouverte", "a" * 500)):
+        with pytest.raises(core.Refus):
+            texts.save(key, bad)
+    texts.save("paiement", "")
+    assert texts.current("paiement") == texts.DEFAULTS["paiement"]
+    monkeypatch.setattr(config, "OVH_SENDER", "Fruits")
+    texts.save("ouverte", "C'est ouvert {lien}")
+    assert texts.build("ouverte", "Ami1") == "C'est ouvert " + config.BASE_URL
+    monkeypatch.setattr(config, "OVH_SENDER", "")
+    assert texts.build("ouverte", "Ami1") == "C'est ouvert"          # expéditeur retiré : pas de lien
+
+
+def test_sms_admin_page(base, monkeypatch):
+    sent = []
+    monkeypatch.setattr(sms, "send", lambda p, m: sent.append((p, m)))
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, auth.check_code("+33600000000", code_of("+33600000000")))
+        web.post("/admin/sms", data={"key": "ouverte", "text": "Hello {prenom} !"})
+        assert "Hello {prenom} !" in web.get("/admin/sms").text
+        web.post("/admin/sms", data={"key": "ouverte", "text": "Hello {prenom} !", "action": "test"})
+        assert sent[0][0] == "+33600000000" and sent[0][1].startswith("Hello ")
+        r = web.post("/admin/sms", data={"key": "code", "text": "sans rien"})
+        assert r.status_code == 409 and "sans rien" in r.text        # le brouillon n'est pas perdu
+        web.post("/admin/prevenir", data={"cid": 1})
+        assert "Hello Ami1 !" in [m for _, m in sent]

@@ -54,6 +54,8 @@ Crée une clé sur https://eu.api.ovh.com/createToken/ avec deux droits seulemen
 - `OVH_SENDER` vide : le SMS part d'un numéro court à 5 chiffres. OVH y interdit les liens, il ne contient donc qu'un code.
 - `OVH_SENDER` rempli : nom de 11 caractères maximum, à faire valider par OVH. Le SMS contient aussi un lien.
 
+Les textes des SMS se modifient dans Gérer > SMS.
+
 ## Ajustements simultanés
 
 Chaque clic est une transaction `BEGIN IMMEDIATE` SQLite : elles passent une par une et

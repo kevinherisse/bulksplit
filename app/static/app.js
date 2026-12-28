@@ -78,3 +78,11 @@ if (autoColor) {
     }, 250);
   });
 }
+// SMS : insère l'information à l'endroit du curseur.
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-insert]');
+  if (!b) return;
+  const t = b.form.elements.text;
+  t.setRangeText(b.dataset.insert, t.selectionStart, t.selectionEnd, 'end');
+  t.focus();
+});

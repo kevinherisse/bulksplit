@@ -1,0 +1,18 @@
+{% extends "admin.html" %}
+{% block panel %}
+<div class="intro"><h1>SMS</h1><p>{% if links %}Ils partent au nom de <strong>{{ config.OVH_SENDER }}</strong> et peuvent contenir un lien.{% else %}Ils partent d'un numéro à 5 chiffres : OVH y interdit les liens. Avec un nom d'expéditeur validé, {lien} fonctionnera.{% endif %}
+  {% if config.SMS_MODE != 'ovh' %}<br><strong>Mode essai : aucun SMS réel n'est envoyé.</strong>{% endif %}</p></div>
+{% for m in messages %}<article class="card" id="{{ m.key }}"><header><h2>{{ m.title }}</h2>
+  <p>{{ 'Envoyé à chaque connexion' if m.key == 'code' else 'Envoyé quand tu touches « Prévenir par SMS »' }}</p></header>
+<section class="stack"><form method="post" action="/admin/sms" class="stack">
+  <input type="hidden" name="key" value="{{ m.key }}">
+  <div class="field"><label for="t{{ m.key }}">Texte</label><textarea class="textarea" id="t{{ m.key }}" name="text" rows="4" maxlength="600">{{ m.text }}</textarea></div>
+  <div class="vars" aria-label="Informations à insérer">{% for v, help in m.vars %}<button type="button" class="btn" data-variant="outline" data-size="sm" data-insert="{{ '{' ~ v ~ '}' }}" title="{{ help }}">{{ help }}</button>{% endfor %}</div>
+  <div class="apercu"><p>{{ m.preview }}</p></div>
+  <p class="muted">Exemple : {{ m.preview|length }} caractères, {{ m.parts }} SMS par personne.</p>
+  <div class="acts"><button class="btn">Enregistrer</button>
+    <button class="btn" data-variant="outline" name="action" value="test">Enregistrer et m'en envoyer un</button>
+    {% if m.custom %}<button class="btn" data-variant="ghost" name="action" value="reset">Texte d'origine</button>{% endif %}</div>
+</form></section></article>{% endfor %}
+<p class="muted">Un passage entre [crochets] disparaît tout seul si l'information manque, par exemple [ Jusqu'au {date}.] quand aucune date n'est fixée.</p>
+{% endblock %}

@@ -4,7 +4,7 @@ import hmac
 import secrets
 import time
 
-from . import config, core, db
+from . import config, db, texts
 
 CODE_TTL, MAX_ATTEMPTS, SESSION_TTL = 600, 5, 90 * 86400
 
@@ -24,15 +24,11 @@ def create_login(phone: str) -> str | None:
             "SELECT created_at FROM logins WHERE user_id=? AND created_at>?", (u["id"], now - 3600))]
         if len(recent) >= 5 or (recent and now - max(recent) < 45):
             return None
-        code, link = f"{secrets.randbelow(10**6):06d}", secrets.token_urlsafe(24)
+        code, link = f"{secrets.randbelow(10**6):06d}", secrets.token_urlsafe(12)
         con.execute("UPDATE logins SET used=1 WHERE user_id=?", (u["id"],))
         con.execute("INSERT INTO logins(user_id,code_hash,link_hash,created_at) VALUES(?,?,?,?)",
                     (u["id"], h(code), h(link), now))
-    first = u["name"].split()[0][:20]
-    msg = f"Bonjour {first}, {code} est ton code. {core.site_name()[:45]}, valable 10 min."
-    if config.OVH_SENDER:
-        msg += f" Ou ouvre {config.BASE_URL}/lien/{link}"
-    return msg
+    return texts.build("code", u["name"], code=code, lien=f"{config.BASE_URL}/lien/{link}")
 
 
 def _session(con, user_id: int) -> str:
