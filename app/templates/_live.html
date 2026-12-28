@@ -27,8 +27,7 @@
         {% if p.locked %}<span class="badge ok">complet</span>
         {% elif p.total and p.ok %}<span class="badge" data-variant="secondary">compte rond</span>
         {% elif c.phase == 'ajustement' and p.total %}<span>il manque {{ p.missing }} {{ p.unit }}{% if p.excess < p.total %}, ou {{ p.excess }} de trop{% endif %}</span>{% endif %}</p>
-      {% if p.total and p.ok %}<p class="people">{% for k, n in p.crates %}{{ n }} × {{ k }} {{ p.unit }}{{ ' + ' if not loop.last }}{% endfor %} = {{ p.cost|euros }}{% if not p.locked and c.phase == 'ajustement' %}. Vous pouvez encore ajuster.{% endif %}</p>{% endif %}
-      {% if p.people %}<p class="people">{% for x in p.people %}{{ x.name }} {{ x.qty }}{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+      {% if p.total and p.ok %}<p class="plan">{% for k, n in p.crates %}{{ n }} × {{ k }} {{ p.unit }}{{ ' + ' if not loop.last }}{% endfor %} = {{ p.cost|euros }}{% if not p.locked and c.phase == 'ajustement' %}. Vous pouvez encore ajuster.{% endif %}</p>{% endif %}
     </section>
     <footer>
       <span>Ta part</span>

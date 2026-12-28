@@ -290,3 +290,16 @@ def test_format_form():
     for sizes, prices in ((["2", "2"], ["1", "2"]), (["2,5"], ["3"]), (["2"], [""])):
         with pytest.raises(core.Refus):
             core.parse_formats(sizes, prices)
+
+
+def test_participants_do_not_see_each_other(base):
+    take(1, 3)
+    take(2, 2)
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, auth.check_code("+33600000103", code_of("+33600000103")))
+        for phase in ("ouverte", "ajustement"):
+            for url in ("/", "/vue"):
+                html = web.get(url).text
+                assert "5/9 kg" in html and "Ami1" not in html and "Ami2" not in html
+            if phase == "ouverte":
+                core.move_phase(1, "ouverte", 1)

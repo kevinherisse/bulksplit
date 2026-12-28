@@ -374,13 +374,11 @@ def board(con, uid: int) -> dict:
         return {"c": None, "products": [], "mine": None, "shares": []}
     products = []
     for p in con.execute("SELECT * FROM products WHERE campaign_id=? ORDER BY id", (c["id"],)).fetchall():
-        rows = con.execute("SELECT u.id, u.name, qty FROM orders JOIN users u ON u.id=user_id"
-                           " WHERE product_id=? AND qty>0 ORDER BY u.name", (p["id"],)).fetchall()
+        rows = con.execute("SELECT user_id AS id, qty FROM orders WHERE product_id=? AND qty>0", (p["id"],)).fetchall()
         total, sizes = sum(r["qty"] for r in rows), formats(con, p["id"])
         products.append({**dict(p), **fill(sizes, total), "total": total,
                          "formats": list(sizes.items()),
-                         "mine": next((r["qty"] for r in rows if r["id"] == uid), 0),
-                         "people": [{"name": r["name"], "qty": r["qty"]} for r in rows]})
+                         "mine": next((r["qty"] for r in rows if r["id"] == uid), 0)})
     sh = shares(con, c["id"])
     return {"c": c, "products": products, "shares": sh,
             "mine": next((s for s in sh if s["id"] == uid), None)}
