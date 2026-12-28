@@ -1,79 +1,118 @@
 # bulksplit
 
-Commandes groupées entre amis, ajustées à la caisse près.
+**Des commandes groupées entre amis, ajustées à la caisse près.**
+
+Vous commandez des fruits en gros à plusieurs, mais les caisses font 9 kg et vous en voulez 16 ?
+bulksplit affiche en direct ce qu'il manque, et chacun ajuste sa part jusqu'à remplir les caisses.
+
+*English: a small self-hosted web app for group-buying in bulk. Friends pick quantities, then adjust
+them together until every crate is full. The interface is in French only for now.*
+
+| Remplir les caisses | Faire l'avance | Gérer |
+|---|---|---|
+| ![Caisses à compléter](docs/ajustement.png) | ![Avance à l'organisateur](docs/avance.png) | ![Moyens d'envoi](docs/messages.png) |
+
+## Comment ça marche
 
 1. **Commandes** : chacun indique ce qu'il aimerait.
-2. **Ajustement** : chacun ajoute ou retire pour remplir les caisses. Une caisse pleine se verrouille.
-3. **Paiement** : virement avec référence unique ou espèces, coché par l'organisateur.
-4. **Commandée** : l'organisateur passe la commande chez le producteur.
+2. **Ajustement** : chacun ajoute ou retire. Une caisse pleine se verrouille.
+3. **Paiement** : chacun avance sa part, l'organisateur confirme la réception.
+4. **Commandée** : possible seulement quand tout le monde a payé. Une liste à cocher sert le jour du retrait.
 
-Chaque étape a une date de début et de fin (incluses, heure de Paris). L'ajustement et le
-paiement s'ouvrent seuls à leur date ; le paiement attend que toutes les caisses soient pleines.
+## Ce que ça sait faire
 
-Un produit peut avoir plusieurs formats de caisse (2, 6 et 9 kg). Le site choisit la combinaison
-la moins chère qui tombe juste. Il verrouille quand le total remplit exactement des caisses du plus
-grand format ; les autres combinaisons sont acceptées à la fin de l'ajustement.
+- Plusieurs formats de caisse par produit (2, 6, 9 kg) : la combinaison la moins chère est trouvée toute seule.
+- Clics simultanés sans conflit : deux personnes ne peuvent pas prendre la même dernière place.
+- Connexion sans mot de passe, par code reçu en **SMS** ou par **e-mail**. L'e-mail seul suffit.
+- Messages automatiques et rappels, aux textes modifiables.
+- Paiement par lien (Lydia, PayPal…), virement, Wero ou espèces. Le site ne touche jamais l'argent.
+- Frais de port facultatifs, photos ou emojis des produits, dates par étape.
+- Respect des données : pas de traceur ni de service tiers dans les pages, export, effacement, durées réglables.
+- Sur téléphone d'abord, en clair comme en sombre.
 
-## Essayer
+## Essayer en une minute
+
+Avec [uv](https://docs.astral.sh/uv/) :
 
 ```sh
-ADMIN_NAME=Kevin ADMIN_PHONE=0600000000 uv run uvicorn app.main:app --reload
+git clone https://github.com/kevinherisse/bulksplit && cd bulksplit
+ADMIN_NAME=Camille ADMIN_PHONE=0639980000 uv run uvicorn app.main:app
 ```
 
-Ouvre http://localhost:8000. Le code de connexion s'affiche dans le terminal.
+Ouvre http://localhost:8000 et entre ce numéro : le code de connexion s'affiche dans le terminal.
+Aucun message n'est envoyé dans ce mode.
 
 ## Mettre en ligne
 
-Fais pointer un sous-domaine vers le serveur, puis :
+Il faut un petit serveur avec Docker et un nom de domaine qui pointe dessus.
 
 ```sh
-cp .env.example .env   # à compléter
+cp .env.example .env     # à compléter
 docker compose up -d --build
 ```
 
-Caddy obtient le certificat HTTPS. Les données sont dans le volume `data`.
+Caddy obtient le certificat HTTPS. Les données sont dans le volume Docker `data` (une base SQLite) :
+**pense à le sauvegarder**, rien n'est automatique pour l'instant.
 
-## Paiement
+Lance un seul processus de l'application : les envois automatiques tournent dedans.
 
-`PAY_URL` ajoute un bouton « Payer » vers ta Page Lydia ou un autre service. Si l'adresse contient
-`{montant}` ou `{reference}`, ils sont remplis pour chacun. Le virement (`IBAN`), Wero
-(`WERO_PHONE`) et les espèces restent proposés dessous. « C'est fait » prévient l'organisateur, qui
-confirme à la réception.
+## Réglages
 
-## Nom du site
+Le fichier [`.env.example`](.env.example) documente toutes les variables. Le reste se règle dans
+l'interface, avec le bouton « Gérer » : produits, dates, personnes, textes des messages, données personnelles.
 
-`SITE_NAME=Les fruits du quartier` dans `.env` donne un nom fixe au site (40 caractères maximum) ;
-la campagne en cours devient alors le titre de la page. Sans cette variable, le site s'appelle
-« Commande "nom de la campagne" ». Relance `docker compose up -d` après un changement.
+### E-mail
 
-## SMS OVHcloud
+Remplis `MAIL_MODE=smtp` et les variables `SMTP_*`. Pour te passer complètement des SMS, donne
+`ADMIN_EMAIL` et laisse `ADMIN_PHONE` vide.
 
-Crée une clé sur https://eu.api.ovh.com/createToken/ avec deux droits seulement :
-`GET /auth/time` et `POST /sms/*/jobs`. Complète `.env`, puis passe `SMS_MODE=ovh`.
+### SMS avec OVHcloud
 
-- `OVH_SENDER` vide : le SMS part d'un numéro court à 5 chiffres. OVH y interdit les liens, il ne contient donc qu'un code.
-- `OVH_SENDER` rempli : nom de 11 caractères maximum, à faire valider par OVH. Le SMS contient aussi un lien.
+Crée une clé sur https://eu.api.ovh.com/createToken/ avec seulement `GET /auth/time` et
+`POST /sms/*/jobs`, puis passe `SMS_MODE=ovh`.
 
-Les textes des SMS se modifient dans Gérer > SMS.
+- Sans `OVH_SENDER`, les SMS partent d'un numéro court à 5 chiffres. OVH y interdit les liens.
+- Avec un nom d'expéditeur validé par OVH (11 caractères maximum), les liens sont possibles.
 
-## E-mail et données personnelles
+`SMS_DAILY_LIMIT` plafonne les envois quotidiens.
 
-Gérer > Messages permet de choisir « SMS et e-mail », « SMS seulement » ou « E-mail seulement ». Pour
-une installation sans SMS dès le départ, remplis `ADMIN_EMAIL`, laisse `ADMIN_PHONE` vide et règle `MAIL_MODE`.
+### Paiement
 
-Avec `MAIL_MODE=smtp`, chacun peut choisir l'e-mail à la place du SMS ; l'adresse est vérifiée par un
-code. La page `/confidentialite` décrit les données gardées. Chacun peut télécharger ou effacer les
-siennes dans « Compte ». Les campagnes trop anciennes sont supprimées chaque jour. Texte, contact et
-durées se règlent dans Gérer > Utilisateurs > Données personnelles.
+`PAY_URL` ajoute un bouton vers ta page de paiement. Si l'adresse contient `{montant}` ou
+`{reference}`, ils sont remplis pour chacun. `IBAN` et `WERO_PHONE` ajoutent ces moyens.
 
-## Ajustements simultanés
+## Développer
 
-Chaque clic est une transaction `BEGIN IMMEDIATE` SQLite : elles passent une par une et
-relisent le total. Voir `tests/test_app.py`, avec 30 personnes pour une seule place.
+```sh
+uv sync
+uv run pytest
+```
+
+FastAPI, SQLite et des gabarits Jinja, avec [Basecoat](https://basecoatui.com) pour l'apparence.
+Pas d'étape de construction ni de framework JavaScript.
+
+| Fichier | Rôle |
+|---|---|
+| `app/core.py` | règles : étapes, caisses, verrouillage, parts |
+| `app/jobs.py` | envois automatiques |
+| `app/privacy.py`, `app/policy.py` | données personnelles |
+| `app/main.py` | pages et formulaires |
+
+Chaque appui sur + ou − est une transaction SQLite `BEGIN IMMEDIATE`, qui relit le total avant
+d'écrire. Un test lance 30 personnes à la fois sur une seule place restante.
+
+Les idées et corrections sont bienvenues, par ticket ou pull request. Ajoute un test quand tu changes une règle.
 
 ## Limites
 
-- Quantités entières (pas de demi-kilo).
-- Paiements confirmés à la main : le site ne lit aucun compte bancaire.
+- Quantités entières, sans demi-kilo.
+- Paiements confirmés à la main : aucun compte bancaire n'est lu.
+- Une seule campagne à la fois.
+- Interface en français.
 
-Interface : [Basecoat](https://basecoatui.com) (MIT, licence dans `app/static`).
+Si tu l'héberges, tu es responsable des données de ton groupe. Le texte de la page « Tes données »
+est un point de départ, pas un conseil juridique.
+
+## Licence
+
+[GPL-3.0](LICENSE). Basecoat est sous licence MIT ([texte](app/static/basecoat-LICENSE.md)).
