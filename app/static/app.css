@@ -59,3 +59,6 @@ nav.tabs{height:auto}
 .formats{border:0;padding:0;margin:0;display:grid;gap:.5rem;min-width:0}.formats legend{font-weight:500;font-size:.875rem;padding:0;margin-bottom:.375rem}
 .format{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}.format .input{width:100%;min-width:0}
 .format.head{font-size:.875rem;color:var(--muted-foreground)}.formats .btn{justify-self:start}
+.top{gap:.75rem;align-items:flex-start}.top .brand{padding-top:.3rem;line-height:1.25;font-size:1.125rem;text-wrap:balance}
+.top nav{flex:none}.brand i{flex:none}.brand.big{text-align:center;line-height:1.2;text-wrap:balance}
+.nom{display:inline-block}.brand.big{flex-direction:column}

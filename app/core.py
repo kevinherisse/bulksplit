@@ -43,6 +43,13 @@ def current(con):
     return con.execute("SELECT * FROM campaigns ORDER BY id DESC LIMIT 1").fetchone()
 
 
+def site_name() -> str:
+    """Nom affiché partout : celui de la campagne en cours."""
+    with db.read() as con:
+        c = current(con)
+    return f"Commande «\u00a0{c['name']}\u00a0»" if c else "Commande groupée"
+
+
 def _campaign(con, cid):
     c = con.execute("SELECT * FROM campaigns WHERE id=?", (cid,)).fetchone()
     if not c:

@@ -1,13 +1,13 @@
 {% extends "admin.html" %}
 {% macro campaign_form(c, label) %}<form method="post" action="/admin/commande" class="stack">
   {% if c %}<input type="hidden" name="cid" value="{{ c.id }}">{% endif %}
-  <div class="field"><label for="cn">Nom</label><input class="input" id="cn" name="name" value="{{ c.name if c }}" placeholder="Agrumes de février" required></div>
+  <div class="field"><label for="cn">Nom affiché sur le site</label><input class="input" id="cn" name="name" value="{{ c.name if c }}" placeholder="Fruits de janvier" maxlength="40" required></div>
   {% for p, w in WINDOWS.items() %}<fieldset class="phase"><legend>{{ LABELS[p] }}</legend>
     {% for k in w %}<div class="field"><label for="{{ k }}">{{ 'Début' if loop.first else 'Fin' }}</label><input class="input" type="date" id="{{ k }}" name="{{ k }}" value="{{ c[k] if c }}"></div>{% endfor %}</fieldset>{% endfor %}
   <div class="field"><label for="pickup">Retrait des fruits</label><input class="input" type="date" id="pickup" name="pickup" value="{{ c.pickup if c }}"></div>
   <button class="btn" {% if c %}data-variant="outline"{% endif %}>{{ label }}</button></form>{% endmacro %}
 {% block panel %}
-{% if c %}<div class="intro"><h1>{{ c.name }}</h1>{% include "_steps.html" %}
+{% if c %}<div class="intro"><h1>Campagne</h1>{% include "_steps.html" %}
   {% if closed_reason(c) %}<p><strong>{{ LABELS[c.phase] }} : {{ closed_reason(c)|lower }}</strong></p>{% endif %}</div>
 <article class="card"><header><h2>Étape</h2></header><section class="stack">
   {% if c.phase != 'commandee' %}

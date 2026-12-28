@@ -3,6 +3,7 @@ import hashlib
 import json
 import logging
 import time
+import unicodedata
 
 import httpx
 
@@ -27,8 +28,19 @@ def signature(method: str, url: str, body: str, ts: str) -> str:
     return "$1$" + hashlib.sha1(raw.encode()).hexdigest()
 
 
+GSM = set("@£$¥èéùìòÇØøÅåÆæßÉ !\"#%&'()*+,-./:;<=>?¡¿ÄÖÑÜ§äöñüà\n"
+          "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_")
+
+
+def plain(text: str) -> str:
+    """Ne garde que l'alphabet SMS standard, sinon le message coûte plus cher."""
+    text = text.replace("\u00a0", " ").replace("« ", '"').replace(" »", '"').replace("’", "'")
+    return "".join(c if c in GSM else unicodedata.normalize("NFKD", c).encode("ascii", "ignore").decode()
+                   for c in text)
+
+
 def payload(phone: str, message: str) -> dict:
-    data = {"charset": "UTF-8", "coding": "7bit", "message": message, "noStopClause": True,
+    data = {"charset": "UTF-8", "coding": "7bit", "message": plain(message), "noStopClause": True,
             "priority": "high", "receivers": [phone], "validityPeriod": 10}
     data |= {"sender": config.OVH_SENDER} if config.OVH_SENDER else {"senderForResponse": True}
     return data
@@ -39,7 +51,7 @@ def send(phone: str, message: str) -> bool:
         log.error("Plafond quotidien de SMS atteint, envoi annulé.")
         return False
     if config.SMS_MODE != "ovh":
-        log.warning("SMS simulé vers %s : %s", phone, message)
+        log.warning("SMS simulé vers %s : %s", phone, plain(message))
         return True
     url = f"{API}/sms/{config.OVH_SMS_SERVICE}/jobs"
     body = json.dumps(payload(phone, message))

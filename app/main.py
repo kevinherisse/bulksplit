@@ -88,7 +88,7 @@ def admin(user=Depends(me)):
 
 
 def page(request, name, status=200, **ctx):
-    return tpl.TemplateResponse(request, name, ctx, status_code=status)
+    return tpl.TemplateResponse(request, name, {"site_name": core.site_name(), **ctx}, status_code=status)
 
 
 def signed_in(token: str):
@@ -316,10 +316,10 @@ def a_user_remove(request: Request, uid: int, user=Depends(admin)):
 
 
 TEXTS = {
-    "ouverte": "les commandes de fruits sont ouvertes",
+    "ouverte": "les commandes sont ouvertes",
     "ajustement": "place aux ajustements pour remplir les caisses",
     "paiement": "les caisses sont bouclées, tu peux payer ta part",
-    "commandee": "la commande de fruits est passée",
+    "commandee": "la commande est passée",
 }
 
 

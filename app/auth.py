@@ -4,7 +4,7 @@ import hmac
 import secrets
 import time
 
-from . import config, db
+from . import config, core, db
 
 CODE_TTL, MAX_ATTEMPTS, SESSION_TTL = 600, 5, 90 * 86400
 
@@ -29,7 +29,7 @@ def create_login(phone: str) -> str | None:
         con.execute("INSERT INTO logins(user_id,code_hash,link_hash,created_at) VALUES(?,?,?,?)",
                     (u["id"], h(code), h(link), now))
     first = u["name"].split()[0][:20]
-    msg = f"Bonjour {first}, ton code pour la commande de fruits : {code} (valable 10 min)."
+    msg = f"Bonjour {first}, {code} est ton code. {core.site_name()[:45]}, valable 10 min."
     if config.OVH_SENDER:
         msg += f" Ou ouvre {config.BASE_URL}/lien/{link}"
     return msg

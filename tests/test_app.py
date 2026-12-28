@@ -303,3 +303,15 @@ def test_participants_do_not_see_each_other(base):
                 assert "5/9 kg" in html and "Ami1" not in html and "Ami2" not in html
             if phase == "ouverte":
                 core.move_phase(1, "ouverte", 1)
+
+
+def test_site_name_follows_campaign(base, monkeypatch):
+    sent = []
+    monkeypatch.setattr(sms, "send", lambda p, m: sent.append(sms.plain(m)))
+    core.edit_campaign(1, "Fruits de fête", {})
+    with TestClient(main.app) as web:
+        html = web.get("/connexion").text
+        assert "<title>Commande «\u00a0Fruits de fête\u00a0»" in html and "bulksplit" not in html.lower().replace("basecoat", "")
+        web.post("/connexion", data={"phone": "0600000101"})
+    assert 'Commande "Fruits de fete"' in sent[0] and len(sent[0]) <= 160
+    assert set(sent[0]) <= sms.GSM
