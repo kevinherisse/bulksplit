@@ -12,10 +12,18 @@
   {% set closed = closed_reason(c) %}{% if closed and c.phase in ('ouverte','ajustement') %}<strong>{{ closed }}</strong>{% elif window(c)[1] %}<strong>Jusqu'au {{ window(c)[1]|jour }}.</strong>{% endif %}{% if c.pickup|jour %} Retrait prévu le {{ c.pickup|jour }}.{% endif %}</p>
 </div>
 
+{% if c.phase == 'ajustement' and not closed %}
+{% set todo = products|rejectattr('ok')|list %}
+<section class="todo" aria-label="Caisses à compléter">
+  {% if todo %}<h2>{{ 'Une caisse' if todo|length == 1 else todo|length ~ ' caisses' }} à compléter</h2>
+  <p>Touche un produit pour aider à le finir.</p>
+  <ul>{% for p in todo %}<li><a class="btn" data-variant="outline" href="#produit-{{ p.id }}"><span>{{ p.emoji }} {{ p.name }}</span><strong>+{{ p.missing }} {{ p.unit }}</strong></a></li>{% endfor %}</ul>
+  {% else %}<h2>Tout tombe juste, bravo !</h2><p>Il n'y a plus rien à compléter.</p>{% endif %}
+</section>{% endif %}
 {% if c.phase in ('ouverte','ajustement') %}
 <div class="products">
 {% for p in products %}
-  <article class="card product {% if p.locked %}locked{% endif %}" data-size="sm" style="--fruit:{{ p.color }}">
+  <article id="produit-{{ p.id }}" class="card product {% if p.locked %}locked{% endif %}" data-size="sm" style="--fruit:{{ p.color }}">
     <header>{% include "_thumb.html" %}<div><h2>{{ p.name }}</h2><p>{{ 'Caisses' if p.formats|length > 1 else 'Caisse' }} : {% for k, v in p.formats %}{{ k }} {{ p.unit }} à {{ v|euros }}{{ ', ' if not loop.last }}{% endfor %}</p></div></header>
     <section>
       <div class="crates" role="img" aria-label="{{ p.total }} sur {{ p.target }} {{ p.unit }}, dont {{ p.mine }} pour toi">
@@ -30,6 +38,8 @@
         {% elif c.phase == 'ajustement' and p.total %}<span>il manque {{ p.missing }} {{ p.unit }}{% if p.excess < p.total %}, ou {{ p.excess }} de trop{% endif %}</span>{% endif %}</p>
       {% if p.total and p.ok %}<p class="plan">{% for k, n in p.crates %}{{ n }} × {{ k }} {{ p.unit }}{{ ' + ' if not loop.last }}{% endfor %} = {{ p.cost|euros }}{% if not p.locked and c.phase == 'ajustement' %}. Vous pouvez encore ajuster.{% endif %}</p>{% endif %}
     </section>
+    {% if p.undo %}<form method="post" action="/annuler" class="undo"><input type="hidden" name="product" value="{{ p.id }}">
+      <span>Caisse complétée !</span><button class="btn" data-variant="outline" data-size="sm">Annuler</button></form>{% endif %}
     <footer>
       <span>Ta part</span>
       {% if p.locked or closed %}<strong class="qty">{{ p.mine }} {{ p.unit }}</strong>
@@ -46,10 +56,11 @@
 {% endif %}
 
 {% if mine %}
-<article class="card mine">
+<article class="card mine" id="ma-part">
   <header><h2>Ta part</h2>{% if c.phase in ('ouverte','ajustement') %}<p>Estimation, le total sera fixé quand les caisses seront pleines.</p>{% endif %}</header>
   <section>
     <ul class="lines">{% for l in mine.lines %}<li><span>{{ l.name }}, {{ l.qty }} {{ l.unit }}</span><span>{{ l.cents|euros }}</span></li>{% endfor %}
+      {% if mine.shipping %}<li><span>Frais de port</span><span>{{ mine.shipping|euros }}</span></li>{% endif %}
       <li class="sum"><span>Total</span><span>{{ mine.total|euros }}</span></li></ul>
     {% if c.phase in ('paiement','commandee') %}
       {% if mine.method %}<p class="badge ok">Avance reçue, merci !</p>
@@ -79,5 +90,6 @@
     {% endif %}
   </section>
 </article>
+{% if c.phase in ('ouverte','ajustement') %}<a class="totalbar" href="#ma-part"><span>Ta part <small>estimation</small></span><strong>{{ mine.total|euros }}</strong></a>{% endif %}
 {% elif c.phase in ('paiement','commandee') %}<p class="muted">Tu n'as rien pris sur cette commande.</p>{% endif %}
 {% endif %}

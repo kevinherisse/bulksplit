@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS campaigns(
   pay_start TEXT NOT NULL DEFAULT '',
   pay_end TEXT NOT NULL DEFAULT '',
   pickup TEXT NOT NULL DEFAULT '',
+  shipping INTEGER NOT NULL DEFAULT 0 CHECK(shipping >= 0),
+  ship_mode TEXT NOT NULL DEFAULT 'egal' CHECK(ship_mode IN ('egal','montant')),
   phase TEXT NOT NULL DEFAULT 'ouverte'
     CHECK(phase IN ('ouverte','ajustement','paiement','commandee')),
   notified_phase TEXT NOT NULL DEFAULT '');
@@ -30,7 +32,9 @@ CREATE TABLE IF NOT EXISTS products(
   id INTEGER PRIMARY KEY, campaign_id INTEGER NOT NULL REFERENCES campaigns(id),
   name TEXT NOT NULL, unit TEXT NOT NULL DEFAULT 'kg',
   emoji TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '#ee7d1a',
-  locked INTEGER NOT NULL DEFAULT 0);
+  locked INTEGER NOT NULL DEFAULT 0,
+  -- Dernier appui ayant rempli la caisse, pour pouvoir l'annuler.
+  lock_user INTEGER, lock_at REAL NOT NULL DEFAULT 0, lock_delta INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS photos(
   product_id INTEGER PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,
   data BLOB NOT NULL, tag TEXT NOT NULL);
@@ -45,7 +49,8 @@ CREATE TABLE IF NOT EXISTS crate_icon(
 CREATE TABLE IF NOT EXISTS orders(
   user_id INTEGER NOT NULL REFERENCES users(id),
   product_id INTEGER NOT NULL REFERENCES products(id),
-  qty INTEGER NOT NULL CHECK(qty >= 0), PRIMARY KEY(user_id, product_id));
+  qty INTEGER NOT NULL CHECK(qty >= 0), delivered INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(user_id, product_id));
 -- « J'ai payé » : déclaré par la personne, à confirmer par l'organisateur.
 CREATE TABLE IF NOT EXISTS announcements(
   campaign_id INTEGER NOT NULL REFERENCES campaigns(id),

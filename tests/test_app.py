@@ -425,3 +425,61 @@ def test_pay_button_and_announcement(base, monkeypatch):
         assert web.post("/paye", data={"cid": 1, "paid": 0}).status_code == 409
         core.set_payment(1, 1, "")
         assert "j'ai avancé" in web.get("/").text
+
+
+def test_undo_only_by_author_and_in_time(base, monkeypatch):
+    take(1, 8)
+    core.move_phase(1, "ouverte", 1)
+    core.change_qty(2, 1, 1)
+    with pytest.raises(core.Refus):
+        core.undo(1, 1)                                    # quelqu'un d'autre a complété
+    core.undo(2, 1)
+    assert q("SELECT SUM(qty) FROM orders") == 8 and q("SELECT locked FROM products") == 0
+    with pytest.raises(core.Refus):
+        core.undo(2, 1)                                    # une seule fois
+    core.change_qty(2, 1, 1)
+    now = core.time.time()
+    monkeypatch.setattr(core.time, "time", lambda: now + 60)
+    with pytest.raises(core.Refus, match="Trop tard"):
+        core.undo(2, 1)
+
+
+def test_shipping(base):
+    take(1, 6)
+    take(2, 3)
+    core.edit_campaign(1, "T", {}, (1001, "egal"))
+    with db.read() as con:
+        assert [s["shipping"] for s in core.shares(con, 1)] == [501, 500]
+        assert sum(s["total"] for s in core.shares(con, 1)) == 2500 + 1001
+    core.edit_campaign(1, "T", {}, (900, "montant"))
+    with db.read() as con:
+        assert [s["shipping"] for s in core.shares(con, 1)] == [600, 300]
+    core.move_phase(1, "ouverte", 1)
+    core.move_phase(1, "ajustement", 1)
+    core.edit_campaign(1, "Autre nom", {}, (900, "montant"))
+    with pytest.raises(core.Refus, match="frais"):
+        core.edit_campaign(1, "T", {}, (0, "egal"))
+    assert core.parse_shipping(False, "12", "egal") == (0, "egal")
+    with pytest.raises(core.Refus):
+        core.parse_shipping(True, "", "egal")
+
+
+def test_todo_total_and_pickup(base):
+    take(1, 8)
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, auth.check_code("+33600000000", code_of("+33600000000")))
+        uid = q("SELECT id FROM users WHERE is_admin=1")
+        core.move_phase(1, "ouverte", 1)
+        assert "Une caisse à compléter" in web.get("/").text and "totalbar" not in web.get("/").text
+        html = web.post("/ajuster", data={"product": 1, "delta": 1}).text
+        assert "Tout tombe juste" in html and "Caisse complétée" in html and "totalbar" in html
+        assert "Une caisse à compléter" in web.post("/annuler", data={"product": 1}).text
+        core.change_qty(uid, 1, 1)
+        web.post("/admin/commande", data={"cid": 1, "name": "T", "ship_on": "1", "ship_amount": "10"})
+        assert "Frais de port" in web.get("/").text
+        core.move_phase(1, "ajustement", 1)
+        assert web.post("/admin/retrait", data={"uid": 1, "pid": 1, "done": 1}).status_code == 409
+        core.move_phase(1, "paiement", 1, True)
+        assert "0 personne" in web.get("/admin/retrait").text
+        assert "1 personne servie sur 2" in web.post("/admin/retrait", data={"uid": 1, "pid": 1, "done": 1}).text
+        assert "0 personne" in web.post("/admin/retrait", data={"uid": 1, "pid": 1, "done": 0}).text

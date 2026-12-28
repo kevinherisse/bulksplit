@@ -62,7 +62,6 @@ relisent le total. Voir `tests/test_app.py`, avec 30 personnes pour une seule pl
 ## Limites
 
 - Quantités entières (pas de demi-kilo).
-- Frais de port non gérés.
 - Paiements confirmés à la main : le site ne lit aucun compte bancaire.
 
 Interface : [Basecoat](https://basecoatui.com) (MIT, licence dans `app/static`).

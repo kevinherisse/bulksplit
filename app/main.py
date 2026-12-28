@@ -193,6 +193,16 @@ def picture_response(data: bytes) -> Response:
                     headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
+@app.post("/annuler", response_class=HTMLResponse)
+def cancel(request: Request, product: int = Form(...), user=Depends(me)):
+    name = "_live.html" if request.headers.get("x-live") else "board.html"
+    try:
+        core.undo(user["id"], product)
+    except Refus as e:
+        return render_board(request, user, name, 409, str(e))
+    return render_board(request, user, name)
+
+
 @app.post("/paye", response_class=HTMLResponse)
 def paid(request: Request, cid: int = Form(...), paid: int = Form(...), user=Depends(me)):
     name = "_live.html" if request.headers.get("x-live") else "board.html"
@@ -265,12 +275,37 @@ def a_campaign(request: Request, cid: int = Form(0), name: str = Form(""),
                pay_start: str = Form(""),
                pay_end: str = Form(""),
                pickup: str = Form(""),
+               ship_on: str = Form(""), ship_amount: str = Form(""), ship_mode: str = Form("egal"),
                user=Depends(admin)):
     dates = dict(zip(core.DATES, (order_start, order_end, adjust_start, adjust_end,
                                   pay_start, pay_end, pickup)))
-    if cid:
-        return act(request, user, "campagne", core.edit_campaign, cid, name, dates)
-    return act(request, user, "campagne", core.new_campaign, name, dates)
+
+    def save():
+        shipping = core.parse_shipping(bool(ship_on), ship_amount, ship_mode)
+        if cid:
+            core.edit_campaign(cid, name, dates, shipping)
+        else:
+            core.new_campaign(name, dates, shipping)
+    return act(request, user, "campagne", save)
+
+
+@app.get("/admin/retrait", response_class=HTMLResponse)
+def admin_pickup(request: Request, user=Depends(admin)):
+    with db.read() as con:
+        c = core.current(con)
+    if not c or c["phase"] != "commandee":
+        return RedirectResponse("/admin", 303)
+    return render_admin(request, user, "retrait")
+
+
+@app.post("/admin/retrait")
+def a_deliver(request: Request, uid: int = Form(...), pid: int = Form(...), done: int = Form(...),
+              user=Depends(admin)):
+    try:
+        core.deliver(uid, pid, bool(done))
+    except Refus as e:
+        return render_admin(request, user, error=str(e), status=409)
+    return RedirectResponse(f"/admin/retrait#p{uid}", 303)
 
 
 @app.post("/admin/phase")

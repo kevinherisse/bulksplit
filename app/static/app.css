@@ -74,3 +74,16 @@ input[type=color]{width:100%;padding:.25rem;cursor:pointer}
 .boxes{display:flex;flex-wrap:wrap;gap:.3rem;max-width:45%}.boxes:only-child{max-width:none}
 .box{flex:none;width:2.625rem;height:2.2rem;object-fit:contain;display:grid;place-items:center;font-size:1.9rem;line-height:1}
 .payer{margin-top:1rem}.payer p{margin:0}.payer .ask{font-size:1.0625rem;font-weight:600;line-height:1.35;text-wrap:balance}.payer .btn[data-size=lg]{min-height:3.25rem;font-size:1.0625rem}.payer>form .btn,.other>summary{width:100%}.other .pay{margin:1rem 0}
+.todo{background:color-mix(in srgb,var(--primary) 10%,var(--card));border-radius:.9rem;padding:1rem}
+.todo h2{font-size:1.125rem;font-weight:650;margin:0}.todo p{margin:.125rem 0 0;color:var(--muted-foreground)}
+.todo ul{list-style:none;margin:.75rem 0 0;padding:0;display:grid;gap:.5rem}.todo .btn{width:100%;justify-content:space-between}
+.product,#ma-part{scroll-margin-top:1rem}html{scroll-behavior:smooth}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.undo{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin:0 1rem;padding:.5rem .5rem .5rem .75rem;border-radius:.6rem;background:var(--ok-bg);color:var(--ok);font-weight:600}
+.totalbar{position:sticky;bottom:max(.75rem,env(safe-area-inset-bottom));z-index:4;display:flex;justify-content:space-between;align-items:center;min-height:3.25rem;padding:0 1.125rem;border-radius:.9rem;background:var(--foreground);color:var(--background);text-decoration:none;font-size:1.0625rem;font-variant-numeric:tabular-nums;box-shadow:0 4px 16px rgb(0 0 0/.2)}
+.totalbar small{opacity:.75;font-size:.8125rem;margin-left:.25rem}
+.ship{border:0;padding:0;margin:0;display:grid;gap:.75rem;min-width:0}.ship:not(:has(:checked)) .two{display:none}.ship .select{width:100%;min-height:2.75rem;font-size:1rem}
+.pickup header p{display:flex;gap:.375rem;flex-wrap:wrap;margin:0}.pickup.served{opacity:.6}
+.tick{width:100%;min-height:3rem;display:flex;align-items:center;gap:.75rem;text-align:left;border-bottom:1px solid var(--border);cursor:pointer;font-size:1rem}
+.tick span{flex:1}.tick i{flex:none;width:1.6rem;height:1.6rem;border:2px solid var(--muted-foreground);border-radius:.4rem;display:grid;place-items:center;font-style:normal;font-weight:700;line-height:1}
+.tick[aria-pressed=true] i{background:var(--primary);border-color:var(--primary);color:var(--primary-foreground)}.tick[aria-pressed=true] span,.tick[aria-pressed=true] strong{color:var(--muted-foreground)}
+.lines.people-list li>span:last-child:not(.acts):not(.badge){white-space:normal}

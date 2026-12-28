@@ -1,6 +1,7 @@
 """Règles métier : phases, caisses, verrouillage, parts de chacun."""
 import hashlib
 import re
+import time
 import unicodedata
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
@@ -128,11 +129,30 @@ def change_qty(user_id: int, product_id: int, delta: int) -> None:
         qty = (row["qty"] if row else 0) + delta
         if qty < 0:
             raise Refus("Tu es déjà à zéro.")
-        con.execute("INSERT INTO orders VALUES(?,?,?) ON CONFLICT(user_id,product_id)"
+        con.execute("INSERT INTO orders(user_id,product_id,qty) VALUES(?,?,?) ON CONFLICT(user_id,product_id)"
                     " DO UPDATE SET qty=excluded.qty", (user_id, product_id, qty))
         total = _total(con, product_id)
         if p["phase"] == "ajustement" and _is_full(con, product_id, total):
-            con.execute("UPDATE products SET locked=1 WHERE id=?", (product_id,))
+            con.execute("UPDATE products SET locked=1, lock_user=?, lock_at=?, lock_delta=? WHERE id=?",
+                        (user_id, time.time(), delta, product_id))
+
+
+UNDO = 10  # secondes pendant lesquelles « Annuler » est proposé
+
+
+def undo(user_id: int, product_id: int) -> None:
+    """Annule l'appui qui vient de remplir la caisse.
+
+    La caisse étant verrouillée, personne n'a pu modifier les quantités entre-temps.
+    """
+    with db.write() as con:
+        p = _product(con, product_id)
+        if (p["phase"] != "ajustement" or not p["locked"] or p["lock_user"] != user_id
+                or time.time() - p["lock_at"] > UNDO + 4):       # marge pour le réseau
+            raise Refus("Trop tard pour annuler. Demande à l'organisateur de déverrouiller.")
+        con.execute("UPDATE orders SET qty=qty-? WHERE user_id=? AND product_id=?",
+                    (p["lock_delta"], user_id, product_id))
+        con.execute("UPDATE products SET locked=0, lock_user=NULL WHERE id=?", (product_id,))
 
 
 def unlock(product_id: int) -> None:
@@ -276,7 +296,18 @@ def _campaign_fields(name: str, dates: dict) -> tuple:
     return (name.strip()[:60], *d.values())
 
 
-def new_campaign(name: str, dates: dict | None = None) -> None:
+def parse_shipping(on: bool, amount: str, mode: str) -> tuple[int, str]:
+    if not on:
+        return 0, "egal"
+    cents = parse_price(amount) if amount.strip() else 0
+    if not cents:
+        raise Refus("Indique le montant des frais de port.")
+    if mode not in ("egal", "montant"):
+        raise Refus("Choisis comment répartir les frais de port.")
+    return cents, mode
+
+
+def new_campaign(name: str, dates: dict | None = None, shipping: tuple[int, str] = (0, "egal")) -> None:
     """Ouvre une campagne en reprenant les produits et les prix de la précédente."""
     fields = _campaign_fields(name, dates or {})
     with db.write() as con:
@@ -285,6 +316,7 @@ def new_campaign(name: str, dates: dict | None = None) -> None:
             raise Refus("Termine d'abord la campagne en cours.")
         new = con.execute(f"INSERT INTO campaigns(name,{','.join(DATES)}) VALUES(?,?,?,?,?,?,?,?)",
                           fields).lastrowid
+        con.execute("UPDATE campaigns SET shipping=?, ship_mode=? WHERE id=?", (*shipping, new))
         if c:
             for p in con.execute("SELECT * FROM products WHERE campaign_id=? ORDER BY id",
                                  (c["id"],)).fetchall():
@@ -293,10 +325,14 @@ def new_campaign(name: str, dates: dict | None = None) -> None:
                                 p["emoji"], p["color"], ph and ph["data"])
 
 
-def edit_campaign(cid: int, name: str, dates: dict) -> None:
+def edit_campaign(cid: int, name: str, dates: dict, shipping: tuple[int, str] | None = None) -> None:
     fields = _campaign_fields(name, dates)
     with db.write() as con:
-        _campaign(con, cid)
+        c = _campaign(con, cid)
+        if shipping and shipping != (c["shipping"], c["ship_mode"]):
+            if c["phase"] not in ("ouverte", "ajustement"):
+                raise Refus("Les paiements sont ouverts : les frais de port ne changent plus.")
+            con.execute("UPDATE campaigns SET shipping=?, ship_mode=? WHERE id=?", (*shipping, cid))
         con.execute(f"UPDATE campaigns SET name=?, {', '.join(d + '=?' for d in DATES)} WHERE id=?",
                     (*fields, cid))
 
@@ -352,7 +388,7 @@ def move_phase(cid: int, frm: str, step: int, force: bool = False) -> None:
             raise Refus("Des paiements sont déjà annoncés ou cochés : annule-les d'abord.")
         for p, t in products:
             lock = to != "ouverte" and _is_full(con, p["id"], t)
-            con.execute("UPDATE products SET locked=? WHERE id=?", (int(lock), p["id"]))
+            con.execute("UPDATE products SET locked=?, lock_user=NULL WHERE id=?", (int(lock), p["id"]))
         con.execute("UPDATE campaigns SET phase=? WHERE id=?", (to, cid))
 
 
@@ -386,8 +422,17 @@ def shares(con, cid: int) -> list[dict]:
             s = people.setdefault(r["user_id"], {
                 "id": r["user_id"], "name": r["name"], "lines": [], "total": 0,
                 "reference": reference(cid, r["user_id"], r["name"]), "method": "",
-                "announced": False})
-            s["lines"].append({"name": p["name"], "qty": r["qty"], "unit": p["unit"], "cents": cents})
+                "announced": False, "shipping": 0, "delivered": True})
+            s["lines"].append({"id": p["id"], "name": p["name"], "emoji": p["emoji"], "qty": r["qty"],
+                               "unit": p["unit"], "cents": cents, "delivered": r["delivered"]})
+            s["delivered"] = s["delivered"] and bool(r["delivered"])
+            s["total"] += cents
+    c = _campaign(con, cid)
+    if c["shipping"] and people:
+        weights = [s["total"] if c["ship_mode"] == "montant" else 1 for s in people.values()]
+        for s, cents in zip(people.values(), split_cents(c["shipping"], weights if sum(weights) else
+                                                         [1] * len(weights))):
+            s["shipping"] = cents
             s["total"] += cents
     for r in con.execute("SELECT * FROM payments WHERE campaign_id=?", (cid,)):
         if r["user_id"] in people:
@@ -410,6 +455,13 @@ def set_payment(cid: int, uid: int, method: str) -> None:
         con.execute("DELETE FROM announcements WHERE campaign_id=? AND user_id=?", (cid, uid))
         if method:
             con.execute("INSERT INTO payments VALUES(?,?,?)", (cid, uid, method))
+
+
+def deliver(uid: int, pid: int, done: bool) -> None:
+    with db.write() as con:
+        if _product(con, pid)["phase"] != "commandee":
+            raise Refus("La commande n'est pas encore passée.")
+        con.execute("UPDATE orders SET delivered=? WHERE user_id=? AND product_id=?", (int(done), uid, pid))
 
 
 def announce(uid: int, cid: int, paid: bool) -> None:
@@ -472,7 +524,9 @@ def board(con, uid: int) -> dict:
         total, sizes = sum(r["qty"] for r in rows), formats(con, p["id"])
         mine = next((r["qty"] for r in rows if r["id"] == uid), 0)
         products.append({**dict(p), **fill(sizes, total), **picture(max(sizes), total, mine),
-                         "total": total, "formats": list(sizes.items()), "mine": mine})
+                         "total": total, "formats": list(sizes.items()), "mine": mine,
+                         "undo": bool(p["locked"]) and p["lock_user"] == uid and c["phase"] == "ajustement"
+                                 and time.time() - p["lock_at"] < UNDO})
     sh = shares(con, c["id"])
     return {"c": c, "products": products, "shares": sh,
             "mine": next((s for s in sh if s["id"] == uid), None)}
