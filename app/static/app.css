@@ -81,7 +81,7 @@ input[type=color]{width:100%;padding:.25rem;cursor:pointer}
 .undo{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin:0 1rem;padding:.5rem .5rem .5rem .75rem;border-radius:.6rem;background:var(--ok-bg);color:var(--ok);font-weight:600}
 .totalbar{position:sticky;bottom:max(.75rem,env(safe-area-inset-bottom));z-index:4;display:flex;justify-content:space-between;align-items:center;min-height:3.25rem;padding:0 1.125rem;border-radius:.9rem;background:var(--foreground);color:var(--background);text-decoration:none;font-size:1.0625rem;font-variant-numeric:tabular-nums;box-shadow:0 4px 16px rgb(0 0 0/.2)}
 .totalbar small{opacity:.75;font-size:.8125rem;margin-left:.25rem}
-.ship{border:0;padding:0;margin:0;display:grid;gap:.75rem;min-width:0}.ship:not(:has(:checked)) .two{display:none}.ship .select{width:100%;min-height:2.75rem;font-size:1rem}
+.ship{border:0;padding:0;margin:0;display:grid;gap:.75rem;min-width:0}.ship:not(:has(input:checked)) .two{display:none}.ship .select{width:100%;min-height:2.75rem;font-size:1rem}
 .pickup header p{display:flex;gap:.375rem;flex-wrap:wrap;margin:0}.pickup.served{opacity:.6}
 .tick{width:100%;min-height:3rem;display:flex;align-items:center;gap:.75rem;text-align:left;border-bottom:1px solid var(--border);cursor:pointer;font-size:1rem}
 .tick span{flex:1}.tick i{flex:none;width:1.6rem;height:1.6rem;border:2px solid var(--muted-foreground);border-radius:.4rem;display:grid;place-items:center;font-style:normal;font-weight:700;line-height:1}
@@ -97,3 +97,6 @@ main:has(#live){padding-bottom:2rem}.ask-mail{border:2px solid var(--primary)}
 .choice{align-items:flex-start}.choice .input{margin-top:.2rem;flex:none}.choice small{display:block;font-weight:400}.choice:has(:disabled){opacity:.5}
 .apercu p{white-space:pre-line}nav.tabs>a{font-size:.875rem;padding-inline:.25rem}
 .input[type=radio]{min-height:0;width:1.15rem;height:1.15rem}.choice{gap:.75rem}
+.row-product{border:1px solid var(--border);border-radius:.75rem;padding:.875rem;margin:0;display:grid;gap:.5rem;min-width:0}.row-product>.btn{justify-self:start}
+.import{padding-bottom:1.25rem;border-bottom:1px solid var(--border)}.import .select{width:100%;min-height:2.75rem;font-size:1rem}
+.add>h3{margin:.5rem 0 0;font-size:1.0625rem;font-weight:650}

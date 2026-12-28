@@ -32,6 +32,12 @@ def q(sql, *a):
         return con.execute(sql, a).fetchone()[0]
 
 
+def reuse(cid):
+    """Produits d'une ancienne campagne, comme après « Importer » puis « Créer »."""
+    with db.read() as con:
+        return [{**p, "sizes": dict(p["formats"]), "photo": None} for p in core.import_rows(con, cid)]
+
+
 def take(uid, n):
     for _ in range(n):
         core.change_qty(uid, 1, 1)
@@ -111,7 +117,7 @@ def test_phase_rules(base):
         core.move_phase(1, "paiement", -1)
     core.set_payment(1, 2, "virement")
     core.move_phase(1, "paiement", 1)
-    core.new_campaign("Suivante")
+    core.new_campaign("Suivante", products=reuse(1))
     assert q("SELECT COUNT(*) FROM products p JOIN formats f ON f.product_id=p.id WHERE campaign_id=2 AND price=2500") == 1
 
 
@@ -376,7 +382,7 @@ def test_photo_and_color(base):
             if frm == "paiement":
                 core.set_payment(1, 1, "cash")
             core.move_phase(1, frm, 1)
-        core.new_campaign("Suivante")
+        core.new_campaign("Suivante", products=reuse(1))
         assert web.get("/photo/2").content == r.content                   # reprise
         web.post("/admin/produit", data={**form, "cid": 2, "pid": 2, "no_photo": "1"})
         assert web.get("/photo/2").status_code == 404
@@ -678,7 +684,7 @@ def test_purge_old_campaigns(base):
         con.execute("UPDATE campaigns SET phase_at=0")
     privacy.purge()
     assert q("SELECT COUNT(*) FROM campaigns") == 1                        # la dernière reste
-    core.new_campaign("Suivante")
+    core.new_campaign("Suivante", products=reuse(1))
     privacy.purge()
     assert q("SELECT COUNT(*) FROM campaigns") == 1 and q("SELECT COUNT(*) FROM orders") == 0
     assert q("SELECT COUNT(*) FROM products") == 1 and q("SELECT COUNT(*) FROM payments") == 0
@@ -702,7 +708,9 @@ def test_email_only(tmp_path, monkeypatch):
         assert mails[-1][0] == "lea@exemple.fr" and config.BASE_URL in mails[-1][1]
         web.post("/admin/utilisateur", data={"uid": 2, "name": "Léa B", "email": "lea@exemple.fr"})
         web.post("/admin/sms", data={"key": "ouverte", "text": "Ouvert ! {lien}", "auto": "1"})
-        web.post("/admin/commande", data={"name": "Janvier"})
+        assert "au moins un produit" in web.post("/admin/commande", data={"name": "Janvier"}).text
+        assert web.post("/admin/commande", data={"name": "Janvier", "row": "0", "p0_name": "Kiwis", "p0_unit": "kg",
+                                                 "p0_size": "5", "p0_price": "12"}).status_code == 200
         web.post("/admin/prevenir", data={"cid": 1})
         assert {m[0] for m in mails[-2:]} == {"kevin@exemple.fr", "lea@exemple.fr"}
         for url in ("/", "/moi", "/confidentialite", *main.TABS.values()):
@@ -758,7 +766,7 @@ def test_policy_is_editable_and_applied(base):
     core.move_phase(1, "paiement", 1)
     with db.write() as con:
         con.execute("UPDATE campaigns SET phase_at=?", (core.time.time() - 200 * 86400,))
-    core.new_campaign("Suivante")
+    core.new_campaign("Suivante", products=reuse(1))
     privacy.purge()                                                        # 200 jours > 6 mois
     assert q("SELECT COUNT(*) FROM campaigns") == 1
 
@@ -818,3 +826,35 @@ def test_admin_from_environment_skips_setup(base, caplog):
     with TestClient(main.app) as web:
         assert "/installation" not in caplog.text
         assert "Connexion" in web.get("/installation").text
+
+
+def test_new_campaign_with_products(base):
+    raw = io.BytesIO()
+    Image.new("RGB", (400, 400), "red").save(raw, "PNG")
+    core.edit_product(1, "Oranges", "kg", {9: 2500}, "🍊", "#123456", look.shrink(raw.getvalue()))
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, auth.check_code("+33600000000", code_of("+33600000000")))
+        assert "Nouvelle campagne" not in web.get("/admin").text and "Oranges" in web.get("/admin").text
+        with db.write() as con:
+            con.execute("UPDATE campaigns SET phase='commandee'")
+        html = web.get("/admin").text
+        assert "Test (1 produit)" in html and 'value="Oranges"' not in html       # rien sans demander
+        html = web.get("/admin?depuis=1").text
+        assert 'value="Oranges"' in html and 'value="25,00"' in html and "/photo/1" in html
+        assert web.get("/admin?depuis=99").status_code == 200
+        form = {"name": "Mars", "order_start": "2099-03-01", "row": ["0", "7", "8"],
+                "p0_src": "1", "p0_name": "Oranges sanguines", "p0_unit": "kg", "p0_emoji": "🍊", "p0_color": "#123456",
+                "p0_size": ["9", "18"], "p0_price": ["27,50", "50"],
+                "p7_name": "Citrons", "p7_unit": "kg", "p7_size": "2", "p7_price": "cher",
+                "p8_name": "", "p8_unit": "kg", "p8_size": "", "p8_price": ""}
+        bad = web.post("/admin/commande", data=form)
+        assert bad.status_code == 409 and "Citrons : Ce prix" in bad.text
+        for kept in ("Mars", "2099-03-01", "Oranges sanguines", "27,50", "cher", "/photo/1"):
+            assert kept in bad.text                                               # la saisie est gardée
+        assert q("SELECT COUNT(*) FROM campaigns") == 1                           # tout ou rien
+        assert web.post("/admin/commande", data={**form, "p7_price": "6,20"}).status_code == 200
+        assert q("SELECT COUNT(*) FROM products WHERE campaign_id=2") == 2        # ligne vide ignorée
+        assert q("SELECT price FROM formats WHERE product_id=2 AND size=9") == 2750
+        assert q("SELECT price FROM formats WHERE product_id=1") == 2500          # l'ancienne ne bouge pas
+        assert q("SELECT data FROM photos WHERE product_id=1") == q("SELECT data FROM photos WHERE product_id=2")
+        assert "Citrons" in web.get("/admin").text and web.get("/admin/produits").status_code == 404

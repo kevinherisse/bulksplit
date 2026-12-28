@@ -60,24 +60,30 @@ document.addEventListener('click', e => {
   row.querySelectorAll('input').forEach(i => { i.value = ''; });
   b.before(row); row.querySelector('input').focus();
 });
+// Nouvelle campagne : ajouter ou retirer un produit.
+let nextRow = 100;
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-drop-row]')) return e.target.closest('[data-row]').remove();
+  const b = e.target.closest('[data-add-row]');
+  if (!b) return;
+  const rows = b.form.querySelector('[data-rows]');
+  const model = b.form.querySelector('[data-row-model]').innerHTML.replaceAll('__i__', nextRow++);
+  rows.insertAdjacentHTML('beforeend', model);
+  rows.lastElementChild.querySelector('[data-look=name]').focus();
+});
 // Nouveau produit : emoji et couleur proposés d'après le nom, tant qu'on n'y a pas touché.
-const autoColor = document.querySelector('[data-guess]');
-if (autoColor) {
-  const {name, emoji} = autoColor.form.elements;
-  let timer, touchedColor = false, touchedEmoji = false;
-  autoColor.addEventListener('input', () => { touchedColor = true; });
-  emoji.addEventListener('input', () => { touchedEmoji = true; });
-  name.addEventListener('input', () => {
-    clearTimeout(timer);
-    timer = setTimeout(async () => {
-      const r = await fetch('/admin/apparence?nom=' + encodeURIComponent(name.value)).catch(() => null);
-      if (!r || !r.ok || r.redirected) return;
-      const look = await r.json();
-      if (!touchedColor) autoColor.value = look.color;
-      if (!touchedEmoji) emoji.value = look.emoji;
-    }, 250);
-  });
-}
+document.addEventListener('input', e => {
+  const box = e.target.closest('[data-guess]'), what = e.target.dataset.look;
+  if (!box || !what) return;
+  if (what !== 'name') { box.dataset[what] = '1'; return; }
+  clearTimeout(box.timer);
+  box.timer = setTimeout(async () => {
+    const r = await fetch('/admin/apparence?nom=' + encodeURIComponent(e.target.value)).catch(() => null);
+    if (!r || !r.ok || r.redirected) return;
+    const look = await r.json();
+    for (const k of ['emoji', 'color']) if (!box.dataset[k]) box.querySelector(`[data-look=${k}]`).value = look[k];
+  }, 250);
+});
 // SMS : insère l'information à l'endroit du curseur.
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-insert]');

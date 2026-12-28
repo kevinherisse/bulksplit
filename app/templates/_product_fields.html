@@ -1,0 +1,23 @@
+{# Champs d'un produit. p : valeurs ; pre : préfixe des champs ; frozen : tailles figées ; guess : emoji et couleur devinés. #}
+{% macro product_fields(p, pre='', frozen=false, guess=false, photo_src='') %}
+<div class="stack" {% if guess %}data-guess{% endif %}>
+  <div class="field"><label for="{{ pre }}name">Nom du produit</label><input class="input" id="{{ pre }}name" name="{{ pre }}name" data-look="name" value="{{ p.name if p }}" placeholder="Oranges Navel bio" maxlength="60" {% if not pre %}required{% endif %}></div>
+  <fieldset class="formats"><legend>Formats de caisse</legend>
+    <div class="format head"><span>Taille</span><span>Prix (€)</span></div>
+    {% for k, v in (p.formats if p and p.formats else [('','')]) %}<div class="format">
+      <input class="input" name="{{ pre }}size" inputmode="numeric" aria-label="Taille de la caisse" value="{{ k }}" placeholder="9" {% if frozen %}readonly{% endif %}>
+      <input class="input" name="{{ pre }}price" inputmode="decimal" aria-label="Prix de la caisse" value="{{ v if v is string else v|euros|replace(' €','') }}" placeholder="24,50"></div>{% endfor %}
+    {% if not frozen %}<button type="button" class="btn" data-variant="ghost" data-size="sm" data-add-format>+ Autre format</button>{% endif %}
+  </fieldset>
+  <details><summary class="btn" data-variant="ghost" data-size="sm">Unité, emoji, couleur, photo</summary><div class="more stack">
+    <div class="field"><label for="{{ pre }}unit">Unité</label><input class="input" id="{{ pre }}unit" name="{{ pre }}unit" value="{{ p.unit if p else 'kg' }}" maxlength="12"></div>
+    <div class="two">
+      <div class="field"><label for="{{ pre }}emoji">Emoji</label><input class="input" id="{{ pre }}emoji" name="{{ pre }}emoji" data-look="emoji" value="{{ p.emoji if p }}" placeholder="🍊" maxlength="12"></div>
+      <div class="field"><label for="{{ pre }}color">Couleur des ronds</label><input class="input" type="color" id="{{ pre }}color" name="{{ pre }}color" data-look="color" value="{{ p.color if p and p.color else '#ee7d1a' }}"></div>
+    </div>
+    <div class="field"><label for="{{ pre }}photo">Photo (remplace l'emoji)</label>{% if photo_src %}<img class="thumb" src="{{ photo_src }}" alt="Photo actuelle" width="48" height="48">{% endif %}
+      <input class="input" type="file" id="{{ pre }}photo" name="{{ pre }}photo" accept="image/jpeg,image/png,image/webp"></div>
+    {% if photo_src %}<label class="check"><input class="input" type="checkbox" name="{{ pre }}no_photo" value="1" {% if p.no_photo %}checked{% endif %}> Retirer la photo actuelle</label>{% endif %}
+  </div></details>
+</div>
+{% endmacro %}

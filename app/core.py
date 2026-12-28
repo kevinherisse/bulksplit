@@ -307,9 +307,29 @@ def parse_shipping(on: bool, amount: str, mode: str) -> tuple[int, str]:
     return cents, mode
 
 
-def new_campaign(name: str, dates: dict | None = None, shipping: tuple[int, str] = (0, "egal")) -> None:
-    """Ouvre une campagne en reprenant les produits et les prix de la précédente."""
+def sources(con) -> list:
+    """Campagnes dont on peut reprendre les produits, la plus récente d'abord."""
+    return con.execute("SELECT c.id, c.name, COUNT(*) AS n FROM campaigns c JOIN products p ON p.campaign_id=c.id"
+                       " GROUP BY c.id ORDER BY c.id DESC").fetchall()
+
+
+def import_rows(con, cid: int) -> list[dict]:
+    """Produits d'une campagne, prêts à être modifiés dans le formulaire de la suivante."""
+    return [{**dict(p), "i": i, "src": p["id"], "formats": list(formats(con, p["id"]).items())}
+            for i, p in enumerate(con.execute(
+                "SELECT p.*, COALESCE(ph.tag, '') AS photo FROM products p LEFT JOIN photos ph ON ph.product_id=p.id"
+                " WHERE campaign_id=? ORDER BY p.id", (cid,)).fetchall())]
+
+
+def new_campaign(name: str, dates: dict | None = None, shipping: tuple[int, str] = (0, "egal"),
+                 products: list[dict] = ()) -> None:
+    """Ouvre une campagne avec ses produits : tout est créé, ou rien.
+
+    `src` est le produit d'origine s'il est importé : sa photo est reprise si `photo` vaut None.
+    """
     fields = _campaign_fields(name, dates or {})
+    ready = [(_product_fields(p["name"], p["unit"], p["sizes"]), p["sizes"],
+              _look(p["name"], p.get("emoji"), p.get("color")), p.get("photo"), p.get("src")) for p in products]
     with db.write() as con:
         c = current(con)
         if c and c["phase"] != "commandee":
@@ -318,12 +338,11 @@ def new_campaign(name: str, dates: dict | None = None, shipping: tuple[int, str]
                           fields).lastrowid
         con.execute("UPDATE campaigns SET shipping=?, ship_mode=?, phase_at=? WHERE id=?",
                     (*shipping, time.time(), new))
-        if c:
-            for p in con.execute("SELECT * FROM products WHERE campaign_id=? ORDER BY id",
-                                 (c["id"],)).fetchall():
-                ph = con.execute("SELECT data FROM photos WHERE product_id=?", (p["id"],)).fetchone()
-                _insert_product(con, new, p["name"], p["unit"], formats(con, p["id"]),
-                                p["emoji"], p["color"], ph and ph["data"])
+        for named, sizes, skin, photo, src in ready:
+            if photo is None and src:
+                old = con.execute("SELECT data FROM photos WHERE product_id=?", (src,)).fetchone()
+                photo = old and old["data"]
+            _insert_product(con, new, *named, sizes, *skin, photo)
 
 
 def edit_campaign(cid: int, name: str, dates: dict, shipping: tuple[int, str] | None = None) -> None:

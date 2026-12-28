@@ -349,7 +349,7 @@ def photo_file(pid: int, user=Depends(me)):
 
 # --- Administration ----------------------------------------------------------
 
-TABS = {"campagne": "/admin", "produits": "/admin/produits", "utilisateurs": "/admin/utilisateurs",
+TABS = {"campagne": "/admin", "utilisateurs": "/admin/utilisateurs",
         "sms": "/admin/sms"}
 
 
@@ -363,8 +363,52 @@ def render_admin(request, user, tab="campagne", error="", done="", status=200, *
             "SELECT 1 FROM notices WHERE campaign_id=? AND key=?", (c["id"], c["phase"])).fetchone())
         extra["auto_soon"] = jobs.auto_notice(con, c)
         extra["welcome"] = jobs.is_auto(con, "bienvenue")
+        if tab == "campagne" and (not c or c["phase"] == "commandee"):
+            extra["sources"] = core.sources(con)
+            extra.setdefault("draft", {"rows": [BLANK]})
+        else:
+            extra.pop("draft", None)
     return page(request, f"admin_{tab}.html", status, user=user, users=users, tab=tab, TABS=TABS,
                 error=error, done=done, **data, **extra)
+
+
+BLANK = {"i": 0, "src": "", "name": "", "unit": "kg", "emoji": "", "color": "", "formats": []}
+
+
+async def raw_form(request: Request):
+    return await request.form()
+
+
+def product_rows(form) -> list[dict]:
+    """Lignes « produit » du formulaire, telles que saisies. Une ligne laissée vide est ignorée."""
+    rows = []
+    for i in dict.fromkeys(form.getlist("row")):
+        if not re.fullmatch(r"\d{1,3}", i):
+            continue
+        r = {k: str(form.get(f"p{i}_{k}", "")).strip() for k in ("name", "unit", "emoji", "color", "src", "no_photo")}
+        r["formats"] = [(str(a), str(b)) for a, b in zip(form.getlist(f"p{i}_size"), form.getlist(f"p{i}_price"))]
+        r["file"] = form.get(f"p{i}_photo")
+        if r["name"] or any(a.strip() or b.strip() for a, b in r["formats"]):
+            rows.append({**r, "i": int(i), "src": int(r["src"]) if re.fullmatch(r"\d{1,9}", r["src"]) else ""})
+    return rows
+
+
+def read_product(r: dict) -> dict:
+    """Vérifie une ligne ; le message d'erreur dit de quel produit il s'agit."""
+    try:
+        sizes = core.parse_formats(*zip(*r["formats"])) if r["formats"] else {}
+        core._product_fields(r["name"], r["unit"], sizes)
+        image = uploaded(r["file"]) if hasattr(r["file"], "file") else None
+    except Refus as e:
+        raise Refus(f"{r['name'] or 'Produit sans nom'} : {e}") from None
+    return {"name": r["name"], "unit": r["unit"], "sizes": sizes, "emoji": r["emoji"], "color": r["color"],
+            "photo": image or (b"" if r["no_photo"] else None), "src": r["src"]}
+
+
+def with_photos(rows: list[dict]) -> list[dict]:
+    with db.read() as con:
+        return [{**r, "photo": bool(r["src"] and con.execute("SELECT 1 FROM photos WHERE product_id=?",
+                                                              (r["src"],)).fetchone())} for r in rows]
 
 
 def act(request, user, tab, fn, *args):
@@ -376,13 +420,12 @@ def act(request, user, tab, fn, *args):
 
 
 @app.get("/admin", response_class=HTMLResponse)
-def admin_campaign(request: Request, user=Depends(admin)):
-    return render_admin(request, user)
-
-
-@app.get("/admin/produits", response_class=HTMLResponse)
-def admin_products(request: Request, user=Depends(admin)):
-    return render_admin(request, user, "produits")
+def admin_campaign(request: Request, depuis: int = 0, user=Depends(admin)):
+    if not depuis:
+        return render_admin(request, user)
+    with db.read() as con:
+        rows = core.import_rows(con, depuis)
+    return render_admin(request, user, draft={"depuis": depuis if rows else 0, "rows": rows or [BLANK]})
 
 
 @app.get("/admin/utilisateurs", response_class=HTMLResponse)
@@ -400,17 +443,27 @@ def a_campaign(request: Request, cid: int = Form(0), name: str = Form(""),
                pay_end: str = Form(""),
                pickup: str = Form(""),
                ship_on: str = Form(""), ship_amount: str = Form(""), ship_mode: str = Form("egal"),
-               user=Depends(admin)):
+               user=Depends(admin), form=Depends(raw_form)):
     dates = dict(zip(core.DATES, (order_start, order_end, adjust_start, adjust_end,
                                   pay_start, pay_end, pickup)))
 
     def save():
         shipping = core.parse_shipping(bool(ship_on), ship_amount, ship_mode)
         if cid:
-            core.edit_campaign(cid, name, dates, shipping)
-        else:
-            core.new_campaign(name, dates, shipping)
-    return act(request, user, "campagne", save)
+            return core.edit_campaign(cid, name, dates, shipping)
+        if not rows:
+            raise Refus("Ajoute au moins un produit.")
+        core.new_campaign(name, dates, shipping, [read_product(r) for r in rows])
+
+    rows = [] if cid else product_rows(form)
+    try:
+        save()
+    except Refus as e:
+        # On rend la saisie telle quelle : seules les photos choisies sont à remettre.
+        draft = {**dates, "name": name, "shipping": bool(ship_on), "ship_amount": ship_amount,
+                 "ship_mode": ship_mode, "rows": with_photos(rows) or [BLANK]}
+        return render_admin(request, user, error=str(e), status=409, draft=draft)
+    return RedirectResponse("/admin", 303)
 
 
 @app.get("/admin/retrait", response_class=HTMLResponse)
@@ -450,7 +503,7 @@ def a_product(request: Request, cid: int = Form(...), pid: int = Form(0), name: 
             core.edit_product(pid, name, unit, sizes, emoji, color, image)
         else:
             core.add_product(cid, name, unit, sizes, emoji or None, color, image)
-    return act(request, user, "produits", save)
+    return act(request, user, "campagne", save)
 
 
 @app.post("/admin/caisse")
@@ -463,7 +516,7 @@ def a_crate(request: Request, emoji: str = Form(""), image: UploadFile | None = 
         if not img and not emoji.strip():
             raise Refus("Choisis un emoji ou une image.")
         core.set_crate_icon(emoji if not img else "", img)
-    return act(request, user, "produits", save)
+    return act(request, user, "campagne", save)
 
 
 @app.get("/admin/apparence")
@@ -477,7 +530,7 @@ def a_product_action(request: Request, pid: int, action: str, user=Depends(admin
     fn = {"deverrouiller": core.unlock, "retirer": core.drop_product}.get(action)
     if not fn:
         return PlainTextResponse("Action inconnue.", 404)
-    return act(request, user, "produits", fn, pid)
+    return act(request, user, "campagne", fn, pid)
 
 
 @app.post("/admin/paiement")
