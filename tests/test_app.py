@@ -766,3 +766,55 @@ def test_policy_is_editable_and_applied(base):
 def test_source_link_on_public_page(base):
     with TestClient(main.app) as web:
         assert f'href="{config.SOURCE_URL}"' in web.get("/connexion").text
+
+
+def fresh(tmp_path, monkeypatch, mail_mode):
+    for k, v in {"DB_PATH": str(tmp_path / "s.db"), "ADMIN_PHONE": "", "ADMIN_EMAIL": "", "MAIL_MODE": mail_mode,
+                 "SMS_MODE": "console", "OVH_SENDER": ""}.items():
+        monkeypatch.setattr(config, k, v)
+
+
+def test_first_start_creates_admin(tmp_path, monkeypatch, caplog):
+    fresh(tmp_path, monkeypatch, "console")
+    mails = []
+    monkeypatch.setattr(mail, "send", lambda to, m: mails.append((to, m)))
+    with TestClient(main.app) as web:
+        key = re.search(r"/installation\?cle=(\S+)", caplog.text).group(1)
+        assert "en cours d'installation" in web.get("/").text and key not in web.get("/").text
+        assert web.get("/installation?cle=faux").status_code == 403
+        me = {"name": "Kévin", "email": "Kevin@Exemple.fr"}
+        assert web.post("/installation", data=me).status_code == 403
+        assert web.post("/installation", data={**me, "cle": "é"}).status_code == 403
+        assert q("SELECT COUNT(*) FROM users") == 0
+        form = web.get(f"/installation?cle={key}").text
+        assert "Ton adresse e-mail" in form and "téléphone" not in form
+        r = web.post("/installation", data={"name": "Kévin", "email": "raté", "cle": key})
+        assert r.status_code == 400 and "Kévin" in r.text                  # la saisie est gardée
+        assert "Rien en cours" in web.post("/installation", data={**me, "cle": key}).text
+        assert web.get("/admin").status_code == 200                        # connecté, et admin
+        r = web.post("/installation", data={"name": "Eve", "email": "eve@exemple.fr", "cle": key})
+        assert q("SELECT COUNT(*) FROM users") == 1                        # lien à usage unique
+        web.post("/deconnexion")
+        web.post("/connexion", data={"phone": "kevin@exemple.fr"})
+        code = re.search(r"\d{6}", mails[0][1]).group()
+        assert "Rien en cours" in web.post("/connexion/code", data={"phone": "kevin@exemple.fr", "code": code}).text
+    caplog.clear()
+    with TestClient(main.app):
+        assert "/installation" not in caplog.text
+
+
+def test_first_start_without_mail_needs_phone(tmp_path, monkeypatch, caplog):
+    fresh(tmp_path, monkeypatch, "off")
+    with TestClient(main.app) as web:
+        key = re.search(r"/installation\?cle=(\S+)", caplog.text).group(1)
+        me = {"name": "Kévin", "email": "kevin@exemple.fr", "cle": key}
+        assert "téléphone" in web.get(f"/installation?cle={key}").text
+        assert web.post("/installation", data=me).status_code == 400
+        assert "Rien en cours" in web.post("/installation", data={**me, "phone": "0612345678"}).text
+        assert q("SELECT phone FROM users") == "+33612345678"
+
+
+def test_admin_from_environment_skips_setup(base, caplog):
+    with TestClient(main.app) as web:
+        assert "/installation" not in caplog.text
+        assert "Connexion" in web.get("/installation").text

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="login">
+  <p class="brand big"><i></i><span>{{ site_name.partition(' ')[0] }} <span class="nom">{{ site_name.partition(' ')[2] }}</span></span></p>
+  <div class="card">
+  {% if key %}
+    <header><h2>Bienvenue !</h2><p>Crée ton compte d'organisateur. Tu pourras ensuite inviter les autres.</p></header>
+    <section><form method="post" action="/installation" class="stack">
+      {% if error %}<div class="alert" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div>{% endif %}
+      <input type="hidden" name="cle" value="{{ key }}">
+      <div class="field"><label for="name">Ton prénom</label>
+        <input class="input" id="name" name="name" autocomplete="given-name" maxlength="40" value="{{ first_name or '' }}" required autofocus></div>
+      <div class="field"><label for="email">Ton adresse e-mail</label>
+        <input class="input" type="email" id="email" name="email" autocomplete="email" autocapitalize="none" placeholder="prenom@exemple.fr" maxlength="254" value="{{ email or '' }}" required>
+        {% if by_mail %}<p class="muted">Tes codes de connexion arriveront ici : vérifie-la bien.</p>{% endif %}</div>
+      {% if not by_mail %}<div class="field"><label for="phone">Ton numéro de téléphone</label>
+        <input class="input" type="tel" id="phone" name="phone" autocomplete="tel" placeholder="06 12 34 56 78" value="{{ phone or '' }}" required>
+        <p class="muted">L'envoi d'e-mails n'est pas configuré : tes codes de connexion arriveront par SMS.</p></div>{% endif %}
+      <button class="btn" data-size="lg">Créer mon compte</button>
+    </form></section>
+  {% else %}
+    <header><h2>Site en cours d'installation</h2><p>Pour créer le premier compte, ouvre le lien affiché dans les journaux du serveur au démarrage.</p></header>
+    {% if error %}<section><div class="alert" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div></section>{% endif %}
+  {% endif %}
+  </div>
+</section>
+{% endblock %}

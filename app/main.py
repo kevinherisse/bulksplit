@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import auth, channels, config, core, db, jobs, look, mail, policy, privacy, sms, texts
+from . import auth, channels, config, core, db, jobs, look, mail, policy, privacy, setup, sms, texts
 from .core import Refus
 
 HERE = Path(__file__).parent
@@ -30,6 +30,7 @@ async def lifespan(_: FastAPI):
             else:
                 con.execute("INSERT INTO users(name,phone,email,is_admin) VALUES(?,?,?,1)",
                             (config.ADMIN_NAME, phone, config.ADMIN_EMAIL))
+    setup.announce()
 
     async def every_minute():
         while True:
@@ -114,8 +115,37 @@ def signed_in(token: str):
 
 # --- Connexion ---------------------------------------------------------------
 
+def setup_page(request, key="", status=200, **ctx):
+    return page(request, "installation.html", status, key=key, by_mail=mail.enabled(), **ctx)
+
+
+@app.get("/installation", response_class=HTMLResponse)
+def setup_form(request: Request, cle: str = ""):
+    if not setup.needed():
+        return RedirectResponse("/connexion", 303)
+    if cle and not setup.valid(cle):
+        return setup_page(request, status=403, error="Ce lien n'est plus valable : il change à chaque démarrage.")
+    return setup_page(request, cle)
+
+
+@app.post("/installation", response_class=HTMLResponse)
+def setup_create(request: Request, cle: str = Form(""), name: str = Form(""), email: str = Form(""),
+                 phone: str = Form("")):
+    if not setup.needed():
+        return RedirectResponse("/connexion", 303)
+    if not setup.valid(cle):
+        return setup_page(request, status=403, error="Ce lien n'est plus valable : il change à chaque démarrage.")
+    try:
+        uid = setup.create_admin(cle, name, email, phone)
+    except Refus as e:
+        return setup_page(request, cle, 400, error=str(e), first_name=name, email=email, phone=phone)
+    return signed_in(auth.open_session(uid))
+
+
 @app.get("/connexion", response_class=HTMLResponse)
 def login_page(request: Request):
+    if setup.needed():
+        return setup_page(request)
     return page(request, "login.html", step="phone")
 
 

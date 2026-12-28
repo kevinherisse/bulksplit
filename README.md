@@ -36,10 +36,11 @@ Avec [uv](https://docs.astral.sh/uv/) :
 
 ```sh
 git clone https://github.com/kevinherisse/bulksplit && cd bulksplit
-ADMIN_NAME=Camille ADMIN_PHONE=0639980000 uv run uvicorn app.main:app
+ADMIN_NAME=Camille MAIL_MODE=console uv run uvicorn app.main:app
 ```
 
-Ouvre http://localhost:8000 et entre ce numéro : le code de connexion s'affiche dans le terminal.
+Ouvre le lien `/installation` affiché dans le terminal pour créer ton compte avec ton adresse e-mail.
+Ensuite, les codes de connexion s'affichent aussi dans le terminal.
 Aucun message n'est envoyé dans ce mode.
 
 ## Mettre en ligne
@@ -49,6 +50,7 @@ Il faut un petit serveur avec Docker et un nom de domaine qui pointe dessus.
 ```sh
 cp .env.example .env     # à compléter
 docker compose up -d --build
+docker compose logs app  # ouvre le lien /installation pour créer ton compte
 ```
 
 Caddy obtient le certificat HTTPS. Les données sont dans le volume Docker `data` (une base SQLite) :
@@ -63,8 +65,8 @@ l'interface, avec le bouton « Gérer » : produits, dates, personnes, textes de
 
 ### E-mail
 
-Remplis `MAIL_MODE=smtp` et les variables `SMTP_*`. Pour te passer complètement des SMS, donne
-`ADMIN_EMAIL` et laisse `ADMIN_PHONE` vide.
+Remplis `MAIL_MODE=smtp` et les variables `SMTP_*`. Fais-le avant de créer ton
+compte : le site fonctionne alors par e-mail seulement, sans aucun SMS.
 
 ### SMS avec OVHcloud
 

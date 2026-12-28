@@ -39,6 +39,12 @@ def _session(con, user_id: int, days: int) -> str:
     return token
 
 
+def open_session(user_id: int) -> str:
+    days = policy.session_days()
+    with db.write() as con:
+        return _session(con, user_id, days)
+
+
 def check_code(who: str, code: str) -> str | None:
     days = policy.session_days()
     with db.write() as con:
