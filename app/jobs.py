@@ -4,7 +4,7 @@ import time
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from . import channels, core, db, mail, privacy, sms, texts
+from . import backup, channels, core, db, mail, privacy, sms, texts
 
 log = logging.getLogger("uvicorn.error")
 PARIS = ZoneInfo("Europe/Paris")
@@ -142,6 +142,10 @@ _purged = ""
 
 def tick() -> None:
     global _purged
+    try:
+        backup.daily(now().hour)
+    except Exception:
+        log.exception("Sauvegarde échouée, nouvel essai dans une minute.")
     try:
         if _purged != (day := now().date().isoformat()):
             privacy.purge()

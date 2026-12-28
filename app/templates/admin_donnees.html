@@ -8,6 +8,10 @@
   <p class="muted">Plus c'est long, moins il y a de codes à envoyer.</p>
   <div class="field"><label for="dc">Contact pour les questions sur les données</label><input class="input" id="dc" name="contact" value="{{ who }}" placeholder="contact@exemple.fr" maxlength="120"></div>
   <button class="btn">Enregistrer</button></form></section></article>
+<article class="card"><header><h2>Sauvegardes</h2><p>{% if not backup.keep %}Désactivées sur ce serveur.{% elif backup.count %}Dernière : {{ backup.last }}. {{ backup.count }} gardée{{ 's' if backup.count > 1 }} sur le serveur, {{ backup.keep }} au maximum.{% else %}La première se fera cette nuit, à partir de 3 h.{% endif %}</p></header><section class="stack">
+  {% if backup.keep and backup.count and backup.late %}<div class="alert" data-variant="destructive" role="alert"><strong>Aucune sauvegarde depuis plus d'un jour. Vérifie les journaux du serveur.</strong></div>{% endif %}
+  <a class="btn" data-variant="outline" href="/admin/sauvegarde" download>Télécharger une copie</a>
+  <p class="muted">Elle contient les coordonnées de tout le monde : garde-la en lieu sûr, et supprime-la quand tu n'en as plus besoin.</p></section></article>
 <article class="card"><header><h2>Texte de la page</h2><p>Une ligne qui commence par # est un titre, par - un élément de liste.</p></header><section>
 <form method="post" action="/admin/donnees/texte" class="stack">
   <div class="field"><label for="dt">Texte</label><textarea class="textarea" id="dt" name="text" rows="16" maxlength="8000">{{ text }}</textarea></div>

@@ -10,4 +10,13 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --frozen
       - run: uv run pytest -q
-      - run: docker build .
+      - run: docker build -t bulksplit .
+      - name: Sauvegarde et restauration dans l'image
+        run: |
+          docker run -d --name app -v data:/data -e ADMIN_PHONE=0639980000 bulksplit
+          for i in $(seq 20); do docker exec app python -c "import urllib.request as u;u.urlopen('http://127.0.0.1:8000/sante')" && break; sleep 1; done
+          docker exec app python -m app.backup
+          NAME=$(docker exec app python -m app.backup liste | head -1)
+          docker stop app
+          docker run --rm -v data:/data bulksplit python -m app.backup restaurer "$NAME"
+          docker start app && sleep 3 && docker exec app python -m app.backup liste

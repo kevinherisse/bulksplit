@@ -7,6 +7,8 @@ def env(name: str, default: str = "") -> str:
 
 
 DB_PATH = env("DB_PATH", "bulksplit.db")
+BACKUP_DIR = env("BACKUP_DIR")                    # vide : dossier « backups » à côté de la base
+BACKUP_KEEP = int(env("BACKUP_KEEP") or "14")     # nombre de jours gardés, 0 pour désactiver
 BASE_URL = env("BASE_URL", "http://localhost:8000").rstrip("/")
 # AGPL : les visiteurs doivent pouvoir obtenir le code de la version en ligne.
 SOURCE_URL = env("SOURCE_URL") or "https://github.com/kevinherisse/bulksplit"

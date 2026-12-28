@@ -1,16 +1,19 @@
 import asyncio
 import re
+import shutil
+import tempfile
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.background import BackgroundTask
 
-from . import auth, channels, config, core, db, jobs, look, mail, policy, privacy, sms, texts
+from . import auth, backup, channels, config, core, db, jobs, look, mail, policy, privacy, sms, texts
 from .core import Refus
 
 HERE = Path(__file__).parent
@@ -463,12 +466,21 @@ def a_payment(request: Request, tasks: BackgroundTasks, cid: int = Form(...), ui
 def render_privacy(request, user, draft=None, **kw):
     return render_admin(request, user, "donnees", months=policy.months(), days=policy.session_days(),
                         who=policy.contact(), text=policy.text() if draft is None else draft, vars=policy.VARS,
-                        custom=policy.text() != policy.DEFAULT, policy=policy.blocks(), **kw)
+                        custom=policy.text() != policy.DEFAULT, backup=backup.status(), policy=policy.blocks(), **kw)
 
 
 @app.get("/admin/donnees", response_class=HTMLResponse)
 def admin_privacy(request: Request, user=Depends(admin)):
     return render_privacy(request, user)
+
+
+@app.get("/admin/sauvegarde")
+def a_backup(user=Depends(admin)):
+    """Copie fraîche, à garder ailleurs que sur le serveur."""
+    tmp = Path(tempfile.mkdtemp()) / "sauvegarde.db"
+    backup.write(tmp)
+    return FileResponse(tmp, media_type="application/vnd.sqlite3", filename=f"bulksplit-{core.today()}.db",
+                        background=BackgroundTask(shutil.rmtree, tmp.parent, True))
 
 
 @app.post("/admin/donnees")

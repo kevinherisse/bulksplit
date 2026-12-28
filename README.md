@@ -51,10 +51,35 @@ cp .env.example .env     # à compléter
 docker compose up -d --build
 ```
 
-Caddy obtient le certificat HTTPS. Les données sont dans le volume Docker `data` (une base SQLite) :
-**pense à le sauvegarder**, rien n'est automatique pour l'instant.
+Caddy obtient le certificat HTTPS. Les données sont dans le volume Docker `data` (une base SQLite).
 
 Lance un seul processus de l'application : les envois automatiques tournent dedans.
+
+### Sauvegardes
+
+La base est copiée et vérifiée chaque nuit après 3 h. Les 14 dernières copies sont gardées
+(`BACKUP_KEEP`), sans les connexions ni les codes en cours.
+
+Elles sont sur le même disque que le site : elles protègent d'une erreur, pas de la perte du serveur.
+Récupère-les régulièrement ailleurs :
+
+```sh
+docker compose cp app:/data/backups ./sauvegardes
+```
+
+Un admin peut aussi en télécharger une dans Gérer > Utilisateurs > Données personnelles.
+
+Pour restaurer :
+
+```sh
+docker compose exec app python -m app.backup liste
+docker compose stop app
+docker compose run --rm app python -m app.backup restaurer bulksplit-2027-01-15.db
+docker compose start app
+```
+
+La base remplacée est mise de côté, et chacun devra se reconnecter. Si quelqu'un a effacé son compte
+depuis cette sauvegarde, il réapparaît : retire-le à nouveau.
 
 ## Réglages
 
@@ -95,6 +120,7 @@ Pas d'étape de construction ni de framework JavaScript.
 |---|---|
 | `app/core.py` | règles : étapes, caisses, verrouillage, parts |
 | `app/jobs.py` | envois automatiques |
+| `app/backup.py` | sauvegarde et restauration |
 | `app/privacy.py`, `app/policy.py` | données personnelles |
 | `app/main.py` | pages et formulaires |
 

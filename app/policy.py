@@ -6,7 +6,7 @@ from . import channels, config, core, db
 
 VARS = {"organisateur": "ton prénom", "contact": "contact", "coordonnees": "numéro ou e-mail",
         "envoi": "moyens d'envoi", "mois": "durée des campagnes", "jours": "durée de connexion",
-        "paiement": "phrase sur Lydia"}
+        "paiement": "phrase sur Lydia", "sauvegardes": "durée des sauvegardes"}
 DEFAULT = """Ce site sert à passer des commandes groupées entre amis. Il ne contient ni publicité, ni mesure d'audience, et tes données ne sont pas revendues.
 
 # Qui s'en occupe
@@ -25,6 +25,7 @@ Le site fait appel à OVHcloud pour l'hébergement et l'envoi {envoi}. {paiement
 - Ton compte : jusqu'à ce que tu l'effaces ou que l'organisateur te retire.
 - Les anciennes campagnes : {mois}. La plus récente est gardée jusqu'à la suivante.
 - Les codes de connexion : 24 heures.
+- Les sauvegardes de secours : {sauvegardes}. Des données effacées peuvent y rester jusque-là.
 
 Quand un compte est effacé, ses quantités passées restent sans nom jusqu'à la suppression de la campagne, pour garder des totaux justes.
 
@@ -67,6 +68,7 @@ def blocks(source: str | None = None) -> list[tuple[str, object]]:
                         "both": "ton numéro ou ton adresse e-mail"}[m],
         "envoi": {"sms": "des SMS", "email": "des e-mails", "both": "des SMS et des e-mails"}[m],
         "mois": _s(months(), "mois", "mois"), "jours": _s(session_days(), "jour", "jours"),
+        "sauvegardes": _s(config.BACKUP_KEEP, "jour", "jours") if config.BACKUP_KEEP else "aucune",
         "paiement": f"Si tu règles avec {config.PAY_NAME}, tu quittes ce site et ses propres règles "
                     "s'appliquent." if config.PAY_URL else ""}
     out: list[tuple[str, object]] = []

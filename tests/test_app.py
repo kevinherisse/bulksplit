@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import auth, channels, config, core, db, jobs, look, mail, main, policy, privacy, sms, texts
+from app import auth, backup, channels, config, core, db, jobs, look, mail, main, policy, privacy, sms, texts
 
 
 @pytest.fixture
@@ -20,6 +20,7 @@ def base(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "SITE_NAME", "")
     monkeypatch.setattr(config, "PAY_URL", "")
     monkeypatch.setattr(config, "MAIL_MODE", "off")
+    monkeypatch.setattr(config, "BACKUP_DIR", str(tmp_path / "backups"))
     db.init()
     for i in range(1, 31):
         main.save_user(f"Ami{i}", f"06000001{i:02d}")
@@ -766,3 +767,54 @@ def test_policy_is_editable_and_applied(base):
 def test_source_link_on_public_page(base):
     with TestClient(main.app) as web:
         assert f'href="{config.SOURCE_URL}"' in web.get("/connexion").text
+
+
+def test_daily_backup_and_restore(base, monkeypatch):
+    day = {"d": "2027-01-01"}
+    monkeypatch.setattr(core, "today", lambda: day["d"])
+    monkeypatch.setattr(config, "BACKUP_KEEP", 3)
+    auth.check_code("+33600000101", code_of("+33600000101"))
+    take(1, 4)
+    backup.daily(2)
+    assert backup.existing() == []                         # pas avant 3 h
+    for n in range(1, 6):
+        day["d"] = f"2027-01-0{n}"
+        backup.daily(3)
+    assert [p.stem[-2:] for p in backup.existing()] == ["05", "04", "03"]
+    saved = backup.existing()[0]
+    assert saved.stat().st_mode & 0o777 == 0o600
+    con = backup.sqlite3.connect(saved)
+    assert con.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 0
+    assert con.execute("SELECT SUM(qty) FROM orders").fetchone()[0] == 4
+    con.close()
+    assert q("SELECT COUNT(*) FROM sessions") == 1          # la vraie base n'est pas touchée
+    take(1, 3)
+    assert backup.main(["restaurer", saved.name]) == 0
+    assert q("SELECT SUM(qty) FROM orders") == 4
+    aside = next(backup.folder().glob("avant-restauration-*.db"))
+    assert backup.main(["restaurer", aside.name]) == 0 and q("SELECT SUM(qty) FROM orders") == 7
+
+
+def test_bad_backup_is_refused(base):
+    take(1, 4)
+    (backup.folder() / "bulksplit-2027-01-01.db").write_bytes(b"pas une base" * 500)
+    assert backup.main(["restaurer", "bulksplit-2027-01-01.db"]) == 1
+    assert backup.main(["restaurer", "../../etc/passwd"]) == 1
+    assert q("SELECT SUM(qty) FROM orders") == 4
+
+
+def test_backup_while_people_click(base):
+    errors = together([(core.change_qty, (u, 1, 1)) for u in range(1, 21)] + [(backup.make, ())] * 1)
+    assert errors == [] and q("SELECT SUM(qty) FROM orders") == 20
+    backup.check(backup.existing()[0])
+
+
+def test_backup_download_is_admin_only(base):
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, auth.check_code("+33600000101", code_of("+33600000101")))
+        assert not web.get("/admin/sauvegarde").content.startswith(b"SQLite")
+        web.cookies.clear()
+        web.cookies.set(main.COOKIE, auth.check_code("+33600000000", code_of("+33600000000")))
+        assert web.get("/admin/sauvegarde").content.startswith(b"SQLite format 3")
+        assert "Sauvegardes" in web.get("/admin/donnees").text
+        assert "Les sauvegardes de secours : 14 jours" in web.get("/confidentialite").text
