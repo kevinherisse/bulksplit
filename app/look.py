@@ -54,8 +54,11 @@ def check(emoji: str, color: str) -> tuple[str, str]:
     return emoji, color
 
 
-def shrink(raw: bytes) -> bytes:
-    """Carré de 320 px en WebP. Réencoder efface aussi la position GPS de la photo."""
+def shrink(raw: bytes, icon: bool = False) -> bytes:
+    """Photo : carré de 320 px. Icône : 160 px, entière, transparence gardée.
+
+    Réencoder en WebP efface aussi la position GPS de la photo.
+    """
     if len(raw) > MAX_UPLOAD:
         raise BadLook("Photo trop lourde (15 Mo maximum).")
     try:
@@ -63,9 +66,13 @@ def shrink(raw: bytes) -> bytes:
             if im.width * im.height > 60_000_000:
                 raise BadLook("Photo trop grande.")
             im.draft("RGB", (640, 640))
-            im = ImageOps.fit(ImageOps.exif_transpose(im).convert("RGBA"), (320, 320))
-        flat = Image.new("RGB", im.size, "white")
-        flat.paste(im, mask=im.getchannel("A"))
+            im = ImageOps.exif_transpose(im).convert("RGBA")
+        if icon:
+            flat = ImageOps.contain(im, (160, 160))
+        else:
+            im = ImageOps.fit(im, (320, 320))
+            flat = Image.new("RGB", im.size, "white")
+            flat.paste(im, mask=im.getchannel("A"))
         out = io.BytesIO()
         flat.save(out, "WEBP", quality=82)
         return out.getvalue()

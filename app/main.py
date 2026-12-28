@@ -88,7 +88,8 @@ def admin(user=Depends(me)):
 
 
 def page(request, name, status=200, **ctx):
-    return tpl.TemplateResponse(request, name, {"site_name": core.site_name(), "order_name": core.order_name(), **ctx}, status_code=status)
+    return tpl.TemplateResponse(request, name, {"site_name": core.site_name(), "order_name": core.order_name(),
+                                            "crate": core.crate_icon(), **ctx}, status_code=status)
 
 
 def signed_in(token: str):
@@ -176,15 +177,36 @@ def adjust(request: Request, product: int = Form(...), delta: int = Form(...), u
     return render_board(request, user, name)
 
 
+def uploaded(file: UploadFile | None, icon: bool = False) -> bytes | None:
+    raw = file.file.read(look.MAX_UPLOAD + 1) if file else b""
+    if not raw:
+        return None
+    try:
+        return look.shrink(raw, icon)
+    except look.BadLook as e:
+        raise Refus(str(e)) from None
+
+
+def picture_response(data: bytes) -> Response:
+    # L'adresse contient l'empreinte de l'image : elle change quand l'image change.
+    return Response(data, media_type="image/webp",
+                    headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
+@app.get("/caisse")
+def crate_file(user=Depends(me)):
+    with db.read() as con:
+        row = con.execute("SELECT image FROM crate_icon WHERE image IS NOT NULL").fetchone()
+    return picture_response(row["image"]) if row else PlainTextResponse("Pas d'image.", 404)
+
+
 @app.get("/photo/{pid}")
 def photo_file(pid: int, user=Depends(me)):
     with db.read() as con:
         row = con.execute("SELECT data FROM photos WHERE product_id=?", (pid,)).fetchone()
     if not row:
         return PlainTextResponse("Pas de photo.", 404)
-    # L'adresse contient l'empreinte de l'image : elle change quand la photo change.
-    return Response(row["data"], media_type="image/webp",
-                    headers={"Cache-Control": "private, max-age=31536000, immutable"})
+    return picture_response(row["data"])
 
 
 # --- Administration ----------------------------------------------------------
@@ -254,15 +276,24 @@ def a_product(request: Request, cid: int = Form(...), pid: int = Form(0), name: 
               no_photo: str = Form(""), user=Depends(admin)):
     def save():
         sizes = core.parse_formats(size, price)
-        raw = photo.file.read(look.MAX_UPLOAD + 1) if photo else b""
-        try:
-            image = look.shrink(raw) if raw else b"" if no_photo else None
-        except look.BadLook as e:
-            raise Refus(str(e)) from None
+        image = uploaded(photo) or (b"" if no_photo else None)
         if pid:
             core.edit_product(pid, name, unit, sizes, emoji, color, image)
         else:
             core.add_product(cid, name, unit, sizes, emoji or None, color, image)
+    return act(request, user, "produits", save)
+
+
+@app.post("/admin/caisse")
+def a_crate(request: Request, emoji: str = Form(""), image: UploadFile | None = File(None),
+            reset: str = Form(""), user=Depends(admin)):
+    def save():
+        if reset:
+            return core.set_crate_icon()
+        img = uploaded(image, icon=True)
+        if not img and not emoji.strip():
+            raise Refus("Choisis un emoji ou une image.")
+        core.set_crate_icon(emoji if not img else "", img)
     return act(request, user, "produits", save)
 
 

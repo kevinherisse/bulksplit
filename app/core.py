@@ -406,6 +406,27 @@ def set_payment(cid: int, uid: int, method: str) -> None:
             con.execute("INSERT INTO payments VALUES(?,?,?)", (cid, uid, method))
 
 
+def crate_icon() -> dict:
+    with db.read() as con:
+        r = con.execute("SELECT emoji, tag FROM crate_icon").fetchone()
+    return {"emoji": r["emoji"], "tag": r["tag"]} if r else {"emoji": "", "tag": ""}
+
+
+def set_crate_icon(emoji: str = "", image: bytes | None = None) -> None:
+    """Image, sinon emoji, sinon retour à la caisse en bois."""
+    try:
+        emoji, _ = look.check(emoji, "#000000")
+    except look.BadLook as err:
+        raise Refus(str(err)) from None
+    with db.write() as con:
+        con.execute("DELETE FROM crate_icon")
+        if image:
+            con.execute("INSERT INTO crate_icon VALUES(1,'',?,?)",
+                        (image, hashlib.sha256(image).hexdigest()[:12]))
+        elif emoji:
+            con.execute("INSERT INTO crate_icon(id,emoji) VALUES(1,?)", (emoji,))
+
+
 def picture(size: int, total: int, mine: int) -> dict:
     """Dessin : une boîte par caisse pleine (du plus grand format), puis la caisse en cours.
 

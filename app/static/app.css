@@ -71,4 +71,5 @@ nav.tabs{height:auto}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}.two .field{min-width:0}
 input[type=color]{width:100%;padding:.25rem;cursor:pointer}
 .crates{display:flex;gap:.625rem;align-items:center}.crates .crate,.crates progress{flex:1;min-width:0}
-.boxes{font-size:2.25rem;line-height:1.1;max-width:45%;overflow-wrap:anywhere}.boxes:only-child{max-width:none}
+.boxes{display:flex;flex-wrap:wrap;gap:.3rem;max-width:45%}.boxes:only-child{max-width:none}
+.box{flex:none;width:2.625rem;height:2.2rem;object-fit:contain;display:grid;place-items:center;font-size:1.9rem;line-height:1}

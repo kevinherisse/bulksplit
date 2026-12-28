@@ -38,6 +38,10 @@ CREATE TABLE IF NOT EXISTS formats(
   product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
   size INTEGER NOT NULL CHECK(size > 0), price INTEGER NOT NULL CHECK(price >= 0),
   PRIMARY KEY(product_id, size));
+-- Icône de caisse choisie par l'admin ; aucune ligne = la caisse en bois d'origine.
+CREATE TABLE IF NOT EXISTS crate_icon(
+  id INTEGER PRIMARY KEY CHECK(id = 1), emoji TEXT NOT NULL DEFAULT '',
+  image BLOB, tag TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS orders(
   user_id INTEGER NOT NULL REFERENCES users(id),
   product_id INTEGER NOT NULL REFERENCES products(id),

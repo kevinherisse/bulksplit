@@ -377,3 +377,23 @@ def test_picture():
     assert core.picture(9, 18, 12) == {"size": 9, "full": 2, "rest": 0, "rest_mine": 0}
     assert core.picture(9, 13, 11)["rest_mine"] == 4
     assert core.picture(9, 0, 0)["full"] == 0
+
+
+def test_crate_icon(base):
+    png = io.BytesIO()
+    Image.new("RGBA", (400, 200), (0, 0, 0, 0)).save(png, "PNG")
+    take(1, 9)
+    with TestClient(main.app) as web:
+        assert web.get("/static/caisse.svg").status_code == 200
+        web.cookies.set(main.COOKIE, auth.check_code("+33600000000", code_of("+33600000000")))
+        assert "/static/caisse.svg" in web.get("/").text
+        web.post("/admin/caisse", data={"emoji": "🧺"})
+        assert '<span class="box">🧺</span>' in web.get("/").text
+        web.post("/admin/caisse", data={"emoji": "🧺"}, files={"image": ("c.png", png.getvalue())})
+        assert "/caisse?v=" in web.get("/").text
+        img = Image.open(io.BytesIO(web.get("/caisse").content))
+        assert img.size == (160, 80) and img.convert("RGBA").getpixel((0, 0))[3] == 0
+        assert web.post("/admin/caisse", data={"emoji": ""}).status_code == 409
+        assert web.post("/admin/caisse", data={"emoji": "<script>"}).status_code == 409
+        web.post("/admin/caisse", data={"reset": "1"})
+        assert "/static/caisse.svg" in web.get("/").text

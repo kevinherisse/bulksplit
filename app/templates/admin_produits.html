@@ -30,4 +30,13 @@
       <form method="post" action="/admin/produit/{{ p.id }}/retirer" data-confirm="Retirer {{ p.name }} et les quantités de tout le monde ?"><button class="btn" data-variant="destructive" data-size="sm">Retirer le produit</button></form></div></details>{% endif %}</li>
   {% else %}<li class="muted">Aucun produit pour l'instant.</li>{% endfor %}</ul></section></article>
 {% if c.phase == 'ouverte' %}<article class="card"><section>{{ product_form(c, none) }}</section></article>{% endif %}
-{% endif %}{% endblock %}
+{% endif %}
+<article class="card"><header><h2>Icône de caisse pleine</h2></header><section class="stack">
+  <div class="who">{% include "_crate.html" %}<span class="muted">{% if crate.emoji or crate.tag %}Icône personnalisée{% else %}Caisse en bois, par défaut{% endif %}</span></div>
+  <form method="post" action="/admin/caisse" enctype="multipart/form-data" class="stack">
+    <div class="field"><label for="ce">Emoji</label><input class="input" id="ce" name="emoji" value="{{ crate.emoji }}" placeholder="Aucun" maxlength="12"></div>
+    <div class="field"><label for="ci">Ou une image</label><input class="input" type="file" id="ci" name="image" accept="image/png,image/webp,image/jpeg"></div>
+    <button class="btn" data-variant="outline">Changer l'icône</button>
+    {% if crate.emoji or crate.tag %}<button class="btn" data-variant="ghost" name="reset" value="1">Remettre la caisse en bois</button>{% endif %}
+  </form></section></article>
+{% endblock %}
