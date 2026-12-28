@@ -1,0 +1,1 @@
+{% if p.photo %}<img class="thumb" src="/photo/{{ p.id }}?v={{ p.photo }}" alt="" width="48" height="48">{% elif p.emoji %}<span class="thumb" aria-hidden="true">{{ p.emoji }}</span>{% endif %}

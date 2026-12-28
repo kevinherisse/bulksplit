@@ -1,12 +1,14 @@
 // Sans JavaScript tout marche quand même ; ici on évite juste de recharger la page.
 const live = document.getElementById('live');
-let seq = 0, busy = 0, hold = 0;
+let shown = '', seq = 0, busy = 0, hold = 0;
 
 async function show(res, n) {
   if (res.redirected || !(res.ok || res.status === 409)) return location.reload();
   const html = await res.text();
   if (n !== seq) return;            // une réponse plus récente est déjà affichée
   const focus = document.activeElement?.getAttribute('aria-label');
+  if (html === shown) return;       // rien de neuf : on ne redessine pas
+  shown = html;
   live.innerHTML = html;
   if (focus) live.querySelector(`[aria-label="${CSS.escape(focus)}"]`)?.focus();
   hold = res.status === 409 ? Date.now() + 5000 : 0;
@@ -31,7 +33,7 @@ if (live) {
   live.addEventListener('click', async e => {
     const b = e.target.closest('[data-copy]');
     if (!b) return;
-    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copié'; hold = Date.now() + 2500; }
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copié'; shown = ''; hold = Date.now() + 2500; }
     catch { b.textContent = 'Appuie longuement'; }
   });
 }
@@ -54,3 +56,21 @@ document.addEventListener('click', e => {
   row.querySelectorAll('input').forEach(i => { i.value = ''; });
   b.before(row); row.querySelector('input').focus();
 });
+// Nouveau produit : emoji et couleur proposés d'après le nom, tant qu'on n'y a pas touché.
+const autoColor = document.querySelector('[data-guess]');
+if (autoColor) {
+  const {name, emoji} = autoColor.form.elements;
+  let timer, touchedColor = false, touchedEmoji = false;
+  autoColor.addEventListener('input', () => { touchedColor = true; });
+  emoji.addEventListener('input', () => { touchedEmoji = true; });
+  name.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const r = await fetch('/admin/apparence?nom=' + encodeURIComponent(name.value)).catch(() => null);
+      if (!r || !r.ok || r.redirected) return;
+      const look = await r.json();
+      if (!touchedColor) autoColor.value = look.color;
+      if (!touchedEmoji) emoji.value = look.emoji;
+    }, 250);
+  });
+}

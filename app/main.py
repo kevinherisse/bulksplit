@@ -4,12 +4,12 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Request, UploadFile
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import auth, config, core, db, sms
+from . import auth, config, core, db, look, sms
 from .core import Refus
 
 HERE = Path(__file__).parent
@@ -70,7 +70,7 @@ async def guard(request: Request, call_next):
     r.headers["X-Frame-Options"] = "DENY"
     r.headers["Referrer-Policy"] = "same-origin"
     if not request.url.path.startswith("/static"):
-        r.headers["Cache-Control"] = "no-store"
+        r.headers.setdefault("Cache-Control", "no-store")
     return r
 
 
@@ -176,6 +176,17 @@ def adjust(request: Request, product: int = Form(...), delta: int = Form(...), u
     return render_board(request, user, name)
 
 
+@app.get("/photo/{pid}")
+def photo_file(pid: int, user=Depends(me)):
+    with db.read() as con:
+        row = con.execute("SELECT data FROM photos WHERE product_id=?", (pid,)).fetchone()
+    if not row:
+        return PlainTextResponse("Pas de photo.", 404)
+    # L'adresse contient l'empreinte de l'image : elle change quand la photo change.
+    return Response(row["data"], media_type="image/webp",
+                    headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
 # --- Administration ----------------------------------------------------------
 
 TABS = {"campagne": "/admin", "produits": "/admin/produits", "utilisateurs": "/admin/utilisateurs"}
@@ -239,11 +250,26 @@ def a_phase(request: Request, cid: int = Form(...), frm: str = Form(...), step: 
 @app.post("/admin/produit")
 def a_product(request: Request, cid: int = Form(...), pid: int = Form(0), name: str = Form(""),
               unit: str = Form("kg"), size: list[str] = Form([]), price: list[str] = Form([]),
-              user=Depends(admin)):
+              emoji: str = Form(""), color: str = Form(""), photo: UploadFile | None = File(None),
+              no_photo: str = Form(""), user=Depends(admin)):
     def save():
         sizes = core.parse_formats(size, price)
-        core.edit_product(pid, name, unit, sizes) if pid else core.add_product(cid, name, unit, sizes)
+        raw = photo.file.read(look.MAX_UPLOAD + 1) if photo else b""
+        try:
+            image = look.shrink(raw) if raw else b"" if no_photo else None
+        except look.BadLook as e:
+            raise Refus(str(e)) from None
+        if pid:
+            core.edit_product(pid, name, unit, sizes, emoji, color, image)
+        else:
+            core.add_product(cid, name, unit, sizes, emoji or None, color, image)
     return act(request, user, "produits", save)
+
+
+@app.get("/admin/apparence")
+def a_look(nom: str = "", user=Depends(admin)):
+    emoji, color = look.guess(nom)
+    return {"emoji": emoji, "color": color}
 
 
 @app.post("/admin/produit/{pid}/{action}")

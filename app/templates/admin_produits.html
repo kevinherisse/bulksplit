@@ -1,6 +1,12 @@
 {% extends "admin.html" %}
-{% macro product_form(c, p) %}{% set n = p.id if p else 'new' %}<form method="post" action="/admin/produit" class="stack add"><input type="hidden" name="cid" value="{{ c.id }}">{% if p %}<input type="hidden" name="pid" value="{{ p.id }}">{% endif %}
+{% macro product_form(c, p) %}{% set n = p.id if p else 'new' %}<form method="post" action="/admin/produit" enctype="multipart/form-data" class="stack add"><input type="hidden" name="cid" value="{{ c.id }}">{% if p %}<input type="hidden" name="pid" value="{{ p.id }}">{% endif %}
   <div class="field"><label for="pn{{ n }}">{{ 'Nom' if p else 'Ajouter un produit' }}</label><input class="input" id="pn{{ n }}" name="name" value="{{ p.name if p }}" placeholder="Oranges Navel bio" required></div>
+  <div class="two">
+    <div class="field"><label for="pe{{ n }}">Emoji</label><input class="input" id="pe{{ n }}" name="emoji" value="{{ p.emoji if p }}" placeholder="🍊" maxlength="12"></div>
+    <div class="field"><label for="pc{{ n }}">Couleur des ronds</label><input class="input" type="color" id="pc{{ n }}" name="color" value="{{ p.color if p else '#ee7d1a' }}" {% if not p %}data-guess{% endif %}></div>
+  </div>
+  <div class="field"><label for="pf{{ n }}">Photo (remplace l'emoji)</label><input class="input" type="file" id="pf{{ n }}" name="photo" accept="image/jpeg,image/png,image/webp"></div>
+  {% if p and p.photo %}<label class="check"><input class="input" type="checkbox" name="no_photo" value="1"> Retirer la photo actuelle</label>{% endif %}
   <div class="field"><label for="pu{{ n }}">Unité</label><input class="input" id="pu{{ n }}" name="unit" value="{{ p.unit if p else 'kg' }}" required></div>
   <fieldset class="formats"><legend>Formats de caisse</legend>
     <div class="format head"><span>Taille</span><span>Prix (€)</span></div>
@@ -17,7 +23,7 @@
   {% else %}Caisses proposées et leurs prix.{% endif %}</p></div>
 {% if c %}{% set editable = c.phase in ('ouverte','ajustement') %}
 <article class="card"><section><ul class="lines people-list">{% for p in products %}
-  <li><span><strong>{{ p.name }}</strong>{% if p.locked %} <span class="badge ok">complet</span>{% endif %}<br><small>{% for k, v in p.formats %}{{ k }} {{ p.unit }} à {{ v|euros }}<br>{% endfor %}{{ p.total }} {{ p.unit }} demandés</small></span>
+  <li style="--fruit:{{ p.color }}"><div class="who">{% include "_thumb.html" %}<span><strong>{{ p.name }}</strong>{% if p.locked %} <span class="badge ok">complet</span>{% endif %}<br><small>{% for k, v in p.formats %}{{ k }} {{ p.unit }} à {{ v|euros }}<br>{% endfor %}{{ p.total }} {{ p.unit }} demandés</small></span></div>
     {% if editable %}<details><summary class="btn" data-variant="outline" data-size="sm">Modifier</summary>
       {{ product_form(c, p) }}
       <div class="acts more">{% if p.locked and c.phase == 'ajustement' %}<form method="post" action="/admin/produit/{{ p.id }}/deverrouiller"><button class="btn" data-variant="outline" data-size="sm">Déverrouiller</button></form>{% endif %}

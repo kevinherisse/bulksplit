@@ -1,10 +1,12 @@
+import io
 import re
 import threading
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
-from app import auth, config, core, db, main, sms
+from app import auth, config, core, db, look, main, sms
 
 
 @pytest.fixture
@@ -329,3 +331,42 @@ def test_site_name_from_environment(base, monkeypatch):
         html = web.get("/").text
         assert "<title>Les fruits du quartier</title>" in html
         assert "<h1>Commande «\u00a0Test\u00a0»</h1>" in html
+
+
+def test_guess_look():
+    assert look.guess("Citrons verts") == ("🍋‍🟩", "#7cb342")
+    assert look.guess("Citrons") == ("🍋", "#f4cf2b")
+    assert look.guess("Pêches jaunes")[0] == "🍑" and look.guess("Truc") == look.DEFAULT
+    for emoji, color in (("<b>", "#ffffff"), ("🍊", "red"), ("🍊", "#fff;x"), ("abc🍊", "#ffffff")):
+        with pytest.raises(look.BadLook):
+            look.check(emoji, color)
+
+
+def test_photo_and_color(base):
+    raw = io.BytesIO()
+    exif = Image.Exif()
+    exif[0x010F] = "SECRET"
+    Image.new("RGB", (900, 600), "red").save(raw, "JPEG", exif=exif)
+    form = {"cid": 1, "pid": 1, "name": "Oranges", "size": "9", "price": "25", "emoji": "🍊", "color": "#123456"}
+    with TestClient(main.app) as web:
+        assert "Connexion" in web.get("/photo/1").text                    # réservé aux inscrits
+        web.cookies.set(main.COOKIE, auth.check_code("+33600000000", code_of("+33600000000")))
+        assert "🍊" in web.post("/admin/produit", data=form).text
+        assert "--fruit:#123456" in web.get("/").text
+        assert web.get("/admin/apparence?nom=Avocats").json()["emoji"] == "🥑"
+        bad = web.post("/admin/produit", data=form, files={"photo": ("x.jpg", b"pas une image")})
+        assert bad.status_code == 409 and "illisible" in bad.text
+        web.post("/admin/produit", data=form, files={"photo": ("x.jpg", raw.getvalue())})
+        r = web.get("/photo/1")
+        assert r.headers["content-type"] == "image/webp" and b"SECRET" not in r.content
+        assert Image.open(io.BytesIO(r.content)).size == (320, 320)
+        web.post("/admin/produit", data=form)                             # sans nouvelle photo : gardée
+        assert web.get("/photo/1").status_code == 200
+        take(1, 9)
+        for frm in ("ouverte", "ajustement", "paiement"):
+            core.move_phase(1, frm, 1, True)
+        core.new_campaign("Suivante")
+        assert web.get("/photo/2").content == r.content                   # reprise
+        web.post("/admin/produit", data={**form, "cid": 2, "pid": 2, "no_photo": "1"})
+        assert web.get("/photo/2").status_code == 404
+        core.drop_product(2)

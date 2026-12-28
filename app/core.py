@@ -1,10 +1,11 @@
 """Règles métier : phases, caisses, verrouillage, parts de chacun."""
+import hashlib
 import re
 import unicodedata
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from . import config, db
+from . import config, db, look
 
 PHASES = ["ouverte", "ajustement", "paiement", "commandee"]
 LABELS = {"ouverte": "Commandes", "ajustement": "Ajustement",
@@ -178,30 +179,55 @@ def _save_formats(con, pid: int, sizes: dict[int, int]) -> None:
     con.executemany("INSERT INTO formats VALUES(?,?,?)", [(pid, k, p) for k, p in sizes.items()])
 
 
-def _insert_product(con, cid: int, name: str, unit: str, sizes: dict[int, int]) -> None:
-    pid = con.execute("INSERT INTO products(campaign_id,name,unit) VALUES(?,?,?)",
-                      (cid, name, unit)).lastrowid
+def _look(name: str, emoji: str | None, color: str | None) -> tuple[str, str]:
+    """Ce qui n'est pas précisé est deviné d'après le nom."""
+    e, c = look.guess(name)
+    try:
+        return look.check(e if emoji is None else emoji, color or c)
+    except look.BadLook as err:
+        raise Refus(str(err)) from None
+
+
+def _save_photo(con, pid: int, photo: bytes | None) -> None:
+    """None : on ne touche à rien. Vide : on retire la photo."""
+    if photo is None:
+        return
+    con.execute("DELETE FROM photos WHERE product_id=?", (pid,))
+    if photo:
+        con.execute("INSERT INTO photos VALUES(?,?,?)",
+                    (pid, photo, hashlib.sha256(photo).hexdigest()[:12]))
+
+
+def _insert_product(con, cid: int, name: str, unit: str, sizes: dict[int, int],
+                    emoji: str, color: str, photo: bytes | None) -> None:
+    pid = con.execute("INSERT INTO products(campaign_id,name,unit,emoji,color) VALUES(?,?,?,?,?)",
+                      (cid, name, unit, emoji, color)).lastrowid
     _save_formats(con, pid, sizes)
+    _save_photo(con, pid, photo)
 
 
-def add_product(cid: int, name: str, unit: str, sizes: dict[int, int]) -> None:
-    fields = _product_fields(name, unit, sizes)
+def add_product(cid: int, name: str, unit: str, sizes: dict[int, int], emoji: str | None = None,
+                color: str | None = None, photo: bytes | None = None) -> None:
+    fields, skin = _product_fields(name, unit, sizes), _look(name, emoji, color)
     with db.write() as con:
         if _campaign(con, cid)["phase"] != "ouverte":
             raise Refus("On ajoute des produits seulement pendant les commandes.")
-        _insert_product(con, cid, *fields, sizes)
+        _insert_product(con, cid, *fields, sizes, *skin, photo)
 
 
-def edit_product(pid: int, name: str, unit: str, sizes: dict[int, int]) -> None:
-    fields = _product_fields(name, unit, sizes)
+def edit_product(pid: int, name: str, unit: str, sizes: dict[int, int], emoji: str | None = None,
+                 color: str | None = None, photo: bytes | None = None) -> None:
+    fields, skin = _product_fields(name, unit, sizes), _look(name, emoji, color)
     with db.write() as con:
         p = _product(con, pid)
         if p["phase"] not in ("ouverte", "ajustement"):
             raise Refus("Les paiements sont ouverts : le prix ne peut plus changer.")
         if p["phase"] == "ajustement" and set(sizes) != set(formats(con, pid)):
             raise Refus("Les tailles de caisse ne changent plus pendant l'ajustement.")
-        con.execute("UPDATE products SET name=?, unit=? WHERE id=?", (*fields, pid))
+        con.execute("UPDATE products SET name=?, unit=?, emoji=?, color=? WHERE id=?",
+                    (*fields, *skin, pid))
         _save_formats(con, pid, sizes)
+        _save_photo(con, pid, photo)
 
 
 def today() -> str:
@@ -262,7 +288,9 @@ def new_campaign(name: str, dates: dict | None = None) -> None:
         if c:
             for p in con.execute("SELECT * FROM products WHERE campaign_id=? ORDER BY id",
                                  (c["id"],)).fetchall():
-                _insert_product(con, new, p["name"], p["unit"], formats(con, p["id"]))
+                ph = con.execute("SELECT data FROM photos WHERE product_id=?", (p["id"],)).fetchone()
+                _insert_product(con, new, p["name"], p["unit"], formats(con, p["id"]),
+                                p["emoji"], p["color"], ph and ph["data"])
 
 
 def edit_campaign(cid: int, name: str, dates: dict) -> None:
@@ -384,7 +412,9 @@ def board(con, uid: int) -> dict:
     if not c:
         return {"c": None, "products": [], "mine": None, "shares": []}
     products = []
-    for p in con.execute("SELECT * FROM products WHERE campaign_id=? ORDER BY id", (c["id"],)).fetchall():
+    for p in con.execute("SELECT p.*, COALESCE(ph.tag, '') AS photo FROM products p"
+                         " LEFT JOIN photos ph ON ph.product_id=p.id"
+                         " WHERE campaign_id=? ORDER BY p.id", (c["id"],)).fetchall():
         rows = con.execute("SELECT user_id AS id, qty FROM orders WHERE product_id=? AND qty>0", (p["id"],)).fetchall()
         total, sizes = sum(r["qty"] for r in rows), formats(con, p["id"])
         products.append({**dict(p), **fill(sizes, total), "total": total,

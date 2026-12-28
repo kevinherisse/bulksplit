@@ -1,5 +1,5 @@
-:root{--primary:#2f6b3f;--primary-foreground:#fff;--fruit:#ee7d1a;--fruit-soft:#f7c08a;--hole:#e3e6e0;--ok-bg:#dcefdc;--ok:#1f5a30;--background:#f8faf6;--card:#fff}
-html.dark{--primary:#8fcf9c;--primary-foreground:#10240f;--fruit:#ff9a3d;--fruit-soft:#8f5526;--hole:#353b34;--ok-bg:#23422a;--ok:#b5e6bf;--background:#141813;--card:#1d221c}
+:root{--primary:#2f6b3f;--primary-foreground:#fff;--fruit:#ee7d1a;--hole:#e3e6e0;--ok-bg:#dcefdc;--ok:#1f5a30;--background:#f8faf6;--card:#fff}
+html.dark{--primary:#8fcf9c;--primary-foreground:#10240f;--fruit:#ff9a3d;--hole:#353b34;--ok-bg:#23422a;--ok:#b5e6bf;--background:#141813;--card:#1d221c}
 body{margin:0;background:var(--background);color:var(--foreground);font-size:1rem}
 main{max-width:34rem;margin:0 auto;padding:1rem 1rem 4rem;display:grid;gap:1rem}
 #live{display:grid;gap:1rem}main>*,#live>*{min-width:0}
@@ -23,7 +23,9 @@ h1{font-size:1.75rem;font-weight:700;line-height:1.15;margin:.5rem 0 .75rem;text
 .products{display:grid;gap:.75rem}
 .crate{display:grid;grid-template-columns:repeat(auto-fill,minmax(1.35rem,1fr));gap:.3rem;padding:.6rem;border:2px solid var(--hole);border-radius:.6rem}
 .crate i{aspect-ratio:1;border-radius:50%;background:var(--hole);transition:background .25s}
-.crate .in{background:var(--fruit-soft)}.crate .me{background:var(--fruit)}
+/* Le liseré garde visibles les couleurs très claires ou très foncées. */
+.crate .in,.crate .me{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--fruit) 75%,var(--foreground))}
+.crate .in{background:color-mix(in srgb,var(--fruit) 38%,var(--card))}.crate .me{background:var(--fruit)}
 .locked .crate{border-color:var(--primary)}
 progress{width:100%;height:1rem;accent-color:var(--fruit)}
 .count{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .6rem;margin:.6rem 0 0;font-variant-numeric:tabular-nums}
@@ -62,3 +64,9 @@ nav.tabs{height:auto}
 .top{gap:.75rem;align-items:flex-start}.top .brand{padding-top:.3rem;line-height:1.25;font-size:1.125rem;text-wrap:balance}
 .top nav{flex:none}.brand i{flex:none}.brand.big{text-align:center;line-height:1.2;text-wrap:balance}
 .nom{display:inline-block}.brand.big{flex-direction:column}
+.thumb{flex:none;width:3rem;height:3rem;border-radius:.6rem;object-fit:cover;display:grid;place-items:center;font-size:1.75rem;line-height:1;background:color-mix(in srgb,var(--fruit) 20%,var(--card))}
+.card.product>header{display:flex;align-items:center;gap:.75rem}.card.product>header>div{min-width:0}
+.product h2{margin:0}.product header p{margin:0;color:var(--muted-foreground);font-size:.875rem}
+.who{display:flex;gap:.75rem;align-items:flex-start;min-width:0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}.two .field{min-width:0}
+input[type=color]{width:100%;padding:.25rem;cursor:pointer}

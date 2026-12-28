@@ -15,8 +15,8 @@
 {% if c.phase in ('ouverte','ajustement') %}
 <div class="products">
 {% for p in products %}
-  <article class="card product {% if p.locked %}locked{% endif %}" data-size="sm">
-    <header><h2>{{ p.name }}</h2><p>{{ 'Caisses' if p.formats|length > 1 else 'Caisse' }} : {% for k, v in p.formats %}{{ k }} {{ p.unit }} à {{ v|euros }}{{ ', ' if not loop.last }}{% endfor %}</p></header>
+  <article class="card product {% if p.locked %}locked{% endif %}" data-size="sm" style="--fruit:{{ p.color }}">
+    <header>{% include "_thumb.html" %}<div><h2>{{ p.name }}</h2><p>{{ 'Caisses' if p.formats|length > 1 else 'Caisse' }} : {% for k, v in p.formats %}{{ k }} {{ p.unit }} à {{ v|euros }}{{ ', ' if not loop.last }}{% endfor %}</p></div></header>
     <section>
       {% if p.target <= 60 %}
       <div class="crate" role="img" aria-label="{{ p.total }} sur {{ p.target }} {{ p.unit }}, dont {{ p.mine }} pour toi">
