@@ -16,6 +16,7 @@ def base(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "SMS_MODE", "console")
     monkeypatch.setattr(config, "OVH_SENDER", "")
     monkeypatch.setattr(config, "SITE_NAME", "")
+    monkeypatch.setattr(config, "PAY_URL", "")
     db.init()
     for i in range(1, 31):
         main.save_user(f"Ami{i}", f"06000001{i:02d}")
@@ -397,3 +398,29 @@ def test_crate_icon(base):
         assert web.post("/admin/caisse", data={"emoji": "<script>"}).status_code == 409
         web.post("/admin/caisse", data={"reset": "1"})
         assert "/static/caisse.svg" in web.get("/").text
+
+
+def test_pay_button_and_announcement(base, monkeypatch):
+    monkeypatch.setattr(config, "PAY_URL", "https://pay.example/kevin")
+    take(1, 9)
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, auth.check_code("+33600000101", code_of("+33600000101")))
+        assert web.post("/paye", data={"cid": 1, "paid": 1}).status_code == 409   # trop tôt
+        core.move_phase(1, "ouverte", 1)
+        core.move_phase(1, "ajustement", 1)
+        html = web.get("/").text
+        assert 'href="https://pay.example/kevin"' in html and "Payer 25,00" in html
+        assert "saisir le montant" in html
+        monkeypatch.setattr(config, "PAY_URL", "https://paypal.me/kevin/{montant}EUR")
+        html = web.get("/").text
+        assert 'href="https://paypal.me/kevin/25.00EUR"' in html and "saisir le montant" not in html
+        assert "Paiement annoncé" in web.post("/paye", data={"cid": 1, "paid": 1}).text
+        with pytest.raises(core.Refus, match="manquants"):                        # annoncé n'est pas reçu
+            core.move_phase(1, "paiement", 1)
+        with pytest.raises(core.Refus, match="annoncés"):
+            core.move_phase(1, "paiement", -1)
+        core.set_payment(1, 1, "virement")
+        assert "Paiement reçu" in web.get("/").text
+        assert web.post("/paye", data={"cid": 1, "paid": 0}).status_code == 409
+        core.set_payment(1, 1, "")
+        assert "J'ai payé" in web.get("/").text

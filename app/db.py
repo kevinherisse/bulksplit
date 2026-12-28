@@ -46,6 +46,10 @@ CREATE TABLE IF NOT EXISTS orders(
   user_id INTEGER NOT NULL REFERENCES users(id),
   product_id INTEGER NOT NULL REFERENCES products(id),
   qty INTEGER NOT NULL CHECK(qty >= 0), PRIMARY KEY(user_id, product_id));
+-- « J'ai payé » : déclaré par la personne, à confirmer par l'organisateur.
+CREATE TABLE IF NOT EXISTS announcements(
+  campaign_id INTEGER NOT NULL REFERENCES campaigns(id),
+  user_id INTEGER NOT NULL REFERENCES users(id), PRIMARY KEY(campaign_id, user_id));
 CREATE TABLE IF NOT EXISTS payments(
   campaign_id INTEGER NOT NULL REFERENCES campaigns(id),
   user_id INTEGER NOT NULL REFERENCES users(id),

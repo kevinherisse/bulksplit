@@ -73,3 +73,4 @@ input[type=color]{width:100%;padding:.25rem;cursor:pointer}
 .crates{display:flex;gap:.625rem;align-items:center}.crates .crate,.crates progress{flex:1;min-width:0}
 .boxes{display:flex;flex-wrap:wrap;gap:.3rem;max-width:45%}.boxes:only-child{max-width:none}
 .box{flex:none;width:2.625rem;height:2.2rem;object-fit:contain;display:grid;place-items:center;font-size:1.9rem;line-height:1}
+.payer{margin-top:1rem}.payer p{margin:0}.payer .btn[data-size=lg]{min-height:3.25rem;font-size:1.0625rem}.payer>form .btn,.other>summary{width:100%}.other .pay{margin:1rem 0}

@@ -347,8 +347,9 @@ def move_phase(cid: int, frm: str, step: int, force: bool = False) -> None:
             if due:
                 raise Refus("Paiements manquants : " + ", ".join(due) + ".")
         if step == -1 and frm == "paiement" and con.execute(
-                "SELECT 1 FROM payments WHERE campaign_id=?", (cid,)).fetchone():
-            raise Refus("Des paiements sont déjà cochés : décoche-les d'abord.")
+                "SELECT 1 FROM payments WHERE campaign_id=:c UNION"
+                " SELECT 1 FROM announcements WHERE campaign_id=:c", {"c": cid}).fetchone():
+            raise Refus("Des paiements sont déjà annoncés ou cochés : annule-les d'abord.")
         for p, t in products:
             lock = to != "ouverte" and _is_full(con, p["id"], t)
             con.execute("UPDATE products SET locked=? WHERE id=?", (int(lock), p["id"]))
@@ -384,12 +385,16 @@ def shares(con, cid: int) -> list[dict]:
         for r, cents in zip(rows, split_cents(due, qtys)):
             s = people.setdefault(r["user_id"], {
                 "id": r["user_id"], "name": r["name"], "lines": [], "total": 0,
-                "reference": reference(cid, r["user_id"], r["name"]), "method": ""})
+                "reference": reference(cid, r["user_id"], r["name"]), "method": "",
+                "announced": False})
             s["lines"].append({"name": p["name"], "qty": r["qty"], "unit": p["unit"], "cents": cents})
             s["total"] += cents
     for r in con.execute("SELECT * FROM payments WHERE campaign_id=?", (cid,)):
         if r["user_id"] in people:
             people[r["user_id"]]["method"] = r["method"]
+    for r in con.execute("SELECT * FROM announcements WHERE campaign_id=?", (cid,)):
+        if r["user_id"] in people:
+            people[r["user_id"]]["announced"] = True
     return sorted(people.values(), key=lambda s: s["name"].lower())
 
 
@@ -402,8 +407,26 @@ def set_payment(cid: int, uid: int, method: str) -> None:
         if uid not in [s["id"] for s in shares(con, cid)]:
             raise Refus("Cette personne n'a rien commandé.")
         con.execute("DELETE FROM payments WHERE campaign_id=? AND user_id=?", (cid, uid))
+        con.execute("DELETE FROM announcements WHERE campaign_id=? AND user_id=?", (cid, uid))
         if method:
             con.execute("INSERT INTO payments VALUES(?,?,?)", (cid, uid, method))
+
+
+def announce(uid: int, cid: int, paid: bool) -> None:
+    with db.write() as con:
+        if _campaign(con, cid)["phase"] not in ("paiement", "commandee"):
+            raise Refus("Les paiements ne sont pas ouverts.")
+        mine = next((s for s in shares(con, cid) if s["id"] == uid), None)
+        if not mine or mine["method"]:
+            raise Refus("Rien à payer, ou paiement déjà confirmé.")
+        con.execute("DELETE FROM announcements WHERE campaign_id=? AND user_id=?", (cid, uid))
+        if paid:
+            con.execute("INSERT INTO announcements VALUES(?,?)", (cid, uid))
+
+
+def pay_link(cents: int, ref: str) -> str:
+    return (config.PAY_URL.replace("{montant}", f"{cents // 100}.{cents % 100:02d}")
+            .replace("{reference}", ref))
 
 
 def crate_icon() -> dict:

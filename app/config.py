@@ -22,5 +22,12 @@ OVH_SMS_SERVICE = env("OVH_SMS_SERVICE")
 OVH_SENDER = env("OVH_SENDER")
 SMS_DAILY_LIMIT = int(env("SMS_DAILY_LIMIT", "60"))
 
+# Lien de paiement (Page Lydia, PayPal.me...). {montant} et {reference} sont remplacés s'ils y figurent.
+PAY_URL = env("PAY_URL")
+if PAY_URL and not PAY_URL.startswith("https://"):
+    raise SystemExit("PAY_URL doit commencer par https://")
+PAY_NAME = env("PAY_NAME", "Lydia")
+PAY_NOTE = env("PAY_NOTE")
+WERO_PHONE = env("WERO_PHONE")
 IBAN = env("IBAN")
 IBAN_HOLDER = env("IBAN_HOLDER")

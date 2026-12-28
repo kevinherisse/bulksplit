@@ -33,6 +33,13 @@ docker compose up -d --build
 
 Caddy obtient le certificat HTTPS. Les données sont dans le volume `data`.
 
+## Paiement
+
+`PAY_URL` ajoute un bouton « Payer » vers ta Page Lydia ou un autre service. Si l'adresse contient
+`{montant}` ou `{reference}`, ils sont remplis pour chacun. Le virement (`IBAN`), Wero
+(`WERO_PHONE`) et les espèces restent proposés dessous. « J'ai payé » prévient l'organisateur, qui
+confirme à la réception.
+
 ## Nom du site
 
 `SITE_NAME=Les fruits du quartier` dans `.env` donne un nom fixe au site (40 caractères maximum) ;
@@ -56,6 +63,6 @@ relisent le total. Voir `tests/test_app.py`, avec 30 personnes pour une seule pl
 
 - Quantités entières (pas de demi-kilo).
 - Frais de port non gérés.
-- Virements cochés à la main.
+- Paiements confirmés à la main : le site ne lit aucun compte bancaire.
 
 Interface : [Basecoat](https://basecoatui.com) (MIT, licence dans `app/static`).

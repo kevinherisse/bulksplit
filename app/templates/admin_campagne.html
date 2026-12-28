@@ -30,8 +30,8 @@
   <ul class="lines people-list">{% for s in shares %}<li>
     <span><strong>{{ s.name }}</strong>, {{ s.total|euros }}<br><small>{% for l in s.lines %}{{ l.name }} {{ l.qty }} {{ l.unit }}{{ ', ' if not loop.last }}{% endfor %}{% if c.phase in ('paiement','commandee') %}<br>Réf. {{ s.reference }}{% endif %}</small></span>
     {% if c.phase in ('paiement','commandee') %}<form method="post" action="/admin/paiement" class="acts"><input type="hidden" name="cid" value="{{ c.id }}"><input type="hidden" name="uid" value="{{ s.id }}">
-      {% if s.method %}<span class="badge ok">{{ 'Espèces' if s.method == 'cash' else 'Virement' }}</span><button class="btn" data-variant="ghost" data-size="sm" name="method" value="">Annuler</button>
-      {% else %}<button class="btn" data-variant="outline" data-size="sm" name="method" value="virement">Virement reçu</button><button class="btn" data-variant="outline" data-size="sm" name="method" value="cash">Espèces</button>{% endif %}</form>{% endif %}
+      {% if s.method %}<span class="badge ok">{{ 'Espèces' if s.method == 'cash' else 'Reçu en ligne' }}</span><button class="btn" data-variant="ghost" data-size="sm" name="method" value="">Annuler</button>
+      {% else %}{% if s.announced %}<span class="badge" data-variant="secondary">annoncé</span>{% endif %}<button class="btn" data-variant="outline" data-size="sm" name="method" value="virement">Reçu en ligne</button><button class="btn" data-variant="outline" data-size="sm" name="method" value="cash">Espèces</button>{% if s.announced %}<button class="btn" data-variant="ghost" data-size="sm" name="method" value="">Pas reçu</button>{% endif %}{% endif %}</form>{% endif %}
   </li>{% endfor %}</ul></section></article>{% endif %}
 {% else %}<div class="intro"><h1>Première campagne</h1></div>{% endif %}
 {% if not c or c.phase == 'commandee' %}<article class="card"><header><h2>Nouvelle campagne</h2>{% if c %}<p>Les produits et les prix de la précédente seront repris.</p>{% endif %}</header><section>{{ campaign_form(none, 'Créer la campagne') }}</section></article>{% endif %}

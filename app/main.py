@@ -46,7 +46,7 @@ def jour(iso: str) -> str:
 tpl.env.filters |= {"euros": euros, "jour": jour,
                     "iban": lambda s: " ".join(re.findall(".{1,4}", s.replace(" ", "")))}
 tpl.env.globals |= {"PHASES": core.PHASES, "LABELS": core.LABELS, "WINDOWS": core.WINDOWS,
-                    "window": core.window, "closed_reason": core.closed_reason, "config": config}
+                    "window": core.window, "pay_link": core.pay_link, "closed_reason": core.closed_reason, "config": config}
 
 
 class NeedLogin(Exception):
@@ -191,6 +191,16 @@ def picture_response(data: bytes) -> Response:
     # L'adresse contient l'empreinte de l'image : elle change quand l'image change.
     return Response(data, media_type="image/webp",
                     headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
+@app.post("/paye", response_class=HTMLResponse)
+def paid(request: Request, cid: int = Form(...), paid: int = Form(...), user=Depends(me)):
+    name = "_live.html" if request.headers.get("x-live") else "board.html"
+    try:
+        core.announce(user["id"], cid, bool(paid))
+    except Refus as e:
+        return render_board(request, user, name, 409, str(e))
+    return render_board(request, user, name)
 
 
 @app.get("/caisse")

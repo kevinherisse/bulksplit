@@ -9,7 +9,9 @@ async function show(res, n) {
   const focus = document.activeElement?.getAttribute('aria-label');
   if (html === shown) return;       // rien de neuf : on ne redessine pas
   shown = html;
+  const open = live.querySelector('#autres')?.open;
   live.innerHTML = html;
+  if (open && live.querySelector('#autres')) live.querySelector('#autres').open = true;
   if (focus) live.querySelector(`[aria-label="${CSS.escape(focus)}"]`)?.focus();
   hold = res.status === 409 ? Date.now() + 5000 : 0;
 }
@@ -31,6 +33,8 @@ if (live) {
   setInterval(refresh, 3000);
   document.addEventListener('visibilitychange', refresh);
   live.addEventListener('click', async e => {
+    const pay = e.target.closest('[data-copy-ref]');
+    if (pay) navigator.clipboard?.writeText(pay.dataset.copyRef).catch(() => {});  // et le lien s'ouvre
     const b = e.target.closest('[data-copy]');
     if (!b) return;
     try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copié'; shown = ''; hold = Date.now() + 2500; }
