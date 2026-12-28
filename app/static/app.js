@@ -38,3 +38,12 @@ if (live) {
 document.addEventListener('submit', e => {
   if (e.target.dataset.confirm && !confirm(e.target.dataset.confirm)) e.preventDefault();
 });
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-share]');
+  if (!b) return;
+  const text = b.dataset.share;
+  try {
+    if (navigator.share) return await navigator.share({text});
+    await navigator.clipboard.writeText(text); b.textContent = 'Invitation copiée';
+  } catch (err) { if (err.name !== 'AbortError') prompt('Copie ce message :', text); }
+});

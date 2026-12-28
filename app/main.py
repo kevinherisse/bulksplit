@@ -45,7 +45,7 @@ def jour(iso: str) -> str:
 
 tpl.env.filters |= {"euros": euros, "jour": jour,
                     "iban": lambda s: " ".join(re.findall(".{1,4}", s.replace(" ", "")))}
-tpl.env.globals |= {"PHASES": core.PHASES, "LABELS": core.LABELS, "config": config}
+tpl.env.globals |= {"PHASES": core.PHASES, "LABELS": core.LABELS, "end_date": core.end_date, "config": config}
 
 
 class NeedLogin(Exception):
@@ -196,13 +196,12 @@ def admin_page(request: Request, user=Depends(admin)):
 
 
 @app.post("/admin/commande")
-def a_campaign(request: Request, name: str = Form(""), deadline: str = Form(""), user=Depends(admin)):
-    return act(request, user, core.new_campaign, name, deadline)
-
-
-@app.post("/admin/date")
-def a_deadline(request: Request, cid: int = Form(...), deadline: str = Form(""), user=Depends(admin)):
-    return act(request, user, core.set_deadline, cid, deadline)
+def a_campaign(request: Request, cid: int = Form(0), name: str = Form(""), order_end: str = Form(""),
+               adjust_end: str = Form(""), pickup: str = Form(""), user=Depends(admin)):
+    fields = (name, order_end, adjust_end, pickup)
+    if cid:
+        return act(request, user, core.edit_campaign, cid, *fields)
+    return act(request, user, core.new_campaign, *fields)
 
 
 @app.post("/admin/phase")
@@ -212,8 +211,10 @@ def a_phase(request: Request, cid: int = Form(...), frm: str = Form(...), step: 
 
 
 @app.post("/admin/produit")
-def a_product(request: Request, cid: int = Form(...), name: str = Form(""), unit: str = Form("kg"),
+def a_product(request: Request, cid: int = Form(...), pid: int = Form(0), name: str = Form(""), unit: str = Form("kg"),
               size: int = Form(...), price: str = Form(...), user=Depends(admin)):
+    if pid:
+        return act(request, user, lambda: core.edit_product(pid, name, unit, size, core.parse_price(price)))
     return act(request, user, lambda: core.add_product(cid, name, unit, size, core.parse_price(price)))
 
 
@@ -285,8 +286,8 @@ def a_notify(request: Request, tasks: BackgroundTasks, cid: int = Form(...), use
         return render_admin(request, user, "Le groupe est déjà prévenu pour cette phase.", status=409)
     for u in targets:
         msg = f"Bonjour {u['name'].split()[0][:20]}, {TEXTS[c['phase']]} ({c['name'][:30]})."
-        if c["deadline"] and c["phase"] in ("ouverte", "ajustement"):
-            msg += f" Avant le {jour(c['deadline'])}."
+        if end := jour(core.end_date(c)):
+            msg += f" Jusqu'au {end}."
         tasks.add_task(sms.send, u["phone"], msg)
     return render_admin(request, user, done=f"{len(targets)} SMS en cours d'envoi.")
 

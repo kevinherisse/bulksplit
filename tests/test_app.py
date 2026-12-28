@@ -193,3 +193,22 @@ def test_admin_pages_every_phase(base, monkeypatch):
         assert len(sent) == 1
         assert web.post("/admin/prevenir", data={"cid": 1}).status_code == 409
         assert web.get("/sante").text == "ok"
+
+
+def test_edit_campaign_and_products(base):
+    core.edit_campaign(1, "Février", "2027-02-01", "2027-02-05", "2027-02-12")
+    with pytest.raises(core.Refus, match="suivre"):
+        core.edit_campaign(1, "Février", "2027-02-10", "2027-02-05", "")
+    with pytest.raises(core.Refus, match="valide"):
+        core.edit_campaign(1, "Février", "demain", "", "")
+    core.edit_product(1, "Oranges", "kg", 10, 2600)
+    take(1, 10)
+    core.move_phase(1, "ouverte", 1)
+    core.edit_product(1, "Oranges", "kg", 10, 2700)
+    with pytest.raises(core.Refus, match="taille"):
+        core.edit_product(1, "Oranges", "kg", 9, 2700)
+    core.move_phase(1, "ajustement", 1)
+    with pytest.raises(core.Refus, match="prix"):
+        core.edit_product(1, "Oranges", "kg", 10, 1)
+    with db.read() as con:
+        assert core.shares(con, 1)[0]["total"] == 2700

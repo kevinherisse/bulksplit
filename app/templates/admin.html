@@ -2,6 +2,19 @@
 {% set admin_page = true %}
 {% block title %}Gérer{% endblock %}
 {% block main %}
+{% macro campaign_form(c, label) %}<form method="post" action="/admin/commande" class="stack">
+  {% if c %}<input type="hidden" name="cid" value="{{ c.id }}">{% endif %}
+  <div class="field"><label for="cn">Nom</label><input class="input" id="cn" name="name" value="{{ c.name if c }}" placeholder="Agrumes de février" required></div>
+  {% for k, t in (('order_end','Fin des commandes'),('adjust_end',"Fin de l'ajustement"),('pickup','Retrait des fruits')) %}
+  <div class="field"><label for="{{ k }}">{{ t }}</label><input class="input" type="date" id="{{ k }}" name="{{ k }}" value="{{ c[k] if c }}"></div>{% endfor %}
+  <button class="btn" {% if c %}data-variant="outline"{% endif %}>{{ label }}</button></form>{% endmacro %}
+{% macro product_form(c, p) %}{% set n = p.id if p else 'new' %}<form method="post" action="/admin/produit" class="stack add"><input type="hidden" name="cid" value="{{ c.id }}">{% if p %}<input type="hidden" name="pid" value="{{ p.id }}">{% endif %}
+  <div class="field"><label for="pn{{ n }}">{{ 'Nom' if p else 'Ajouter un produit' }}</label><input class="input" id="pn{{ n }}" name="name" value="{{ p.name if p }}" placeholder="Oranges Navel bio" required></div>
+  <div class="three">
+    <div class="field"><label for="ps{{ n }}">Caisse de</label><input class="input" id="ps{{ n }}" name="size" type="number" min="1" max="1000" value="{{ p.crate_size if p }}" placeholder="9" required {% if c.phase != 'ouverte' %}readonly{% endif %}></div>
+    <div class="field"><label for="pu{{ n }}">Unité</label><input class="input" id="pu{{ n }}" name="unit" value="{{ p.unit if p else 'kg' }}" required></div>
+    <div class="field"><label for="pp{{ n }}">Prix (€)</label><input class="input" id="pp{{ n }}" name="price" inputmode="decimal" value="{{ p.crate_price|euros|replace(' €','') if p }}" placeholder="24,50" required></div>
+  </div><button class="btn" data-variant="outline">{{ 'Enregistrer' if p else 'Ajouter' }}</button></form>{% endmacro %}
 {% if error %}<div class="alert notice" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div>{% endif %}
 {% if done %}<div class="alert notice" role="status"><strong>{{ done }}</strong></div>{% endif %}
 <div class="intro"><h1>{{ c.name if c else 'Gérer' }}</h1>{% if c %}{% include "_steps.html" %}{% endif %}</div>
@@ -18,29 +31,22 @@
   </form>{% endif %}
   {% if c.notified_phase != c.phase %}<form method="post" action="/admin/prevenir" class="stack"><input type="hidden" name="cid" value="{{ c.id }}">
     <button class="btn" data-variant="secondary">Prévenir par SMS</button></form>{% else %}<p class="muted">Groupe prévenu par SMS pour cette étape.</p>{% endif %}
-  {% if c.phase in ('ouverte','ajustement') %}<form method="post" action="/admin/date" class="row"><input type="hidden" name="cid" value="{{ c.id }}">
-    <div class="field"><label for="dl">Date limite</label><input class="input" type="date" id="dl" name="deadline" value="{{ c.deadline }}"></div>
-    <button class="btn" data-variant="outline">Enregistrer</button></form>{% endif %}
 </section></article>
 
 <article class="card"><header><h2>{{ 'Caisses à commander' if c.phase in ('paiement','commandee') else 'Produits' }}</h2></header><section>
-  <ul class="lines">{% for p in products %}
-    <li><span><strong>{{ p.name }}</strong><br><small>{% if c.phase in ('paiement','commandee') %}{{ p.crates }} × {{ p.crate_size }} {{ p.unit }}{% else %}{{ p.total }}/{{ p.target }} {{ p.unit }}, caisse à {{ p.crate_price|euros }}{% endif %}</small></span>
-    {% if c.phase in ('ouverte','ajustement') %}<span class="acts">
-      {% if p.locked %}<form method="post" action="/admin/produit/{{ p.id }}/deverrouiller"><button class="btn" data-variant="outline" data-size="sm">Déverrouiller</button></form>{% endif %}
-      <form method="post" action="/admin/produit/{{ p.id }}/retirer" data-confirm="Retirer {{ p.name }} et les quantités de tout le monde ?"><button class="btn" data-variant="destructive" data-size="sm">Retirer</button></form></span>
-    {% else %}<span>{{ (p.crates * p.crate_price)|euros }}</span>{% endif %}</li>
+  <ul class="lines people-list">{% for p in products %}
+    <li><span><strong>{{ p.name }}</strong><br><small>{% if c.phase in ('paiement','commandee') %}{{ p.crates }} × {{ p.crate_size }} {{ p.unit }}{% else %}Caisse de {{ p.crate_size }} {{ p.unit }}, {{ p.total }} {{ p.unit }} demandés{% endif %}</small></span>
+    <span>{{ (p.crates * p.crate_price if c.phase in ('paiement','commandee') else p.crate_price)|euros }}</span>
+    {% if c.phase in ('ouverte','ajustement') %}<details><summary class="btn" data-variant="outline" data-size="sm">Modifier</summary>
+      {{ product_form(c, p) }}
+      <div class="acts more">{% if p.locked %}<form method="post" action="/admin/produit/{{ p.id }}/deverrouiller"><button class="btn" data-variant="outline" data-size="sm">Déverrouiller</button></form>{% endif %}
+      <form method="post" action="/admin/produit/{{ p.id }}/retirer" data-confirm="Retirer {{ p.name }} et les quantités de tout le monde ?"><button class="btn" data-variant="destructive" data-size="sm">Retirer le produit</button></form></div></details>{% endif %}</li>
   {% else %}<li class="muted">Aucun produit pour l'instant.</li>{% endfor %}
   {% if c.phase in ('paiement','commandee') %}<li class="sum"><span>Total</span><span>{{ shares|sum(attribute='total')|euros }}</span></li>{% endif %}</ul>
-  {% if c.phase == 'ouverte' %}
-  <form method="post" action="/admin/produit" class="stack add"><input type="hidden" name="cid" value="{{ c.id }}">
-    <div class="field"><label for="pn">Ajouter un produit</label><input class="input" id="pn" name="name" placeholder="Oranges Navel bio" required></div>
-    <div class="three">
-      <div class="field"><label for="ps">Caisse de</label><input class="input" id="ps" name="size" type="number" min="1" max="1000" placeholder="9" required></div>
-      <div class="field"><label for="pu">Unité</label><input class="input" id="pu" name="unit" value="kg" required></div>
-      <div class="field"><label for="pp">Prix (€)</label><input class="input" id="pp" name="price" inputmode="decimal" placeholder="24,50" required></div>
-    </div><button class="btn" data-variant="outline">Ajouter</button></form>{% endif %}
+  {% if c.phase == 'ouverte' %}{{ product_form(c, none) }}{% endif %}
 </section></article>
+
+{% if c.phase != 'commandee' %}<article class="card"><header><h2>Nom et dates</h2></header><section>{{ campaign_form(c, 'Enregistrer') }}</section></article>{% endif %}
 
 {% if shares %}<article class="card"><header><h2>{{ 'Paiements' if c.phase in ('paiement','commandee') else 'Participants' }}</h2>
   {% if c.phase in ('paiement','commandee') %}<p>{{ shares|selectattr('method')|sum(attribute='total')|euros }} reçus sur {{ shares|sum(attribute='total')|euros }}</p>{% endif %}</header><section>
@@ -53,10 +59,12 @@
 {% endif %}
 
 {% if not c or c.phase == 'commandee' %}
-<article class="card"><header><h2>Nouvelle commande</h2></header><section><form method="post" action="/admin/commande" class="stack">
-  <div class="field"><label for="cn">Nom</label><input class="input" id="cn" name="name" placeholder="Agrumes de février" required></div>
-  <div class="field"><label for="cd">Date limite</label><input class="input" type="date" id="cd" name="deadline"></div>
-  <button class="btn">Ouvrir la commande</button></form></section></article>{% endif %}
+<article class="card"><header><h2>Nouvelle commande</h2></header><section>{{ campaign_form(none, 'Ouvrir la commande') }}</section></article>{% endif %}
+
+<article class="card"><header><h2>Lien à partager</h2><p>Le même pour tout le monde. Seuls les numéros autorisés pourront entrer.</p></header><section class="stack">
+  <strong class="url">{{ config.BASE_URL }}</strong>
+  <button class="btn" data-variant="outline" data-share="Salut ! Pour la commande de fruits, c'est ici : {{ config.BASE_URL }} (entre ton numéro, tu recevras un code par SMS)">Partager l'invitation</button>
+</section></article>
 
 <article class="card"><header><h2>Numéros autorisés</h2><p>Seules ces personnes peuvent se connecter.</p></header><section>
   <ul class="lines">{% for u in users %}<li><span><strong>{{ u.name }}</strong><br><small>{{ u.phone }}</small></span>

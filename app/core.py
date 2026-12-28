@@ -1,6 +1,7 @@
 """Règles métier : phases, caisses, verrouillage, parts de chacun."""
 import re
 import unicodedata
+from datetime import date
 
 from . import db
 
@@ -95,32 +96,66 @@ def drop_product(product_id: int) -> None:
         con.execute("DELETE FROM products WHERE id=?", (product_id,))
 
 
-def add_product(cid: int, name: str, unit: str, crate_size: int, price: int) -> None:
+def _product_fields(name: str, unit: str, crate_size: int, price: int) -> tuple:
     name, unit = name.strip()[:60], unit.strip()[:12]
     if not name or not unit or not 1 <= crate_size <= 1000:
         raise Refus("Il faut un nom, une unité et une taille de caisse.")
+    return name, unit, crate_size, price
+
+
+def add_product(cid: int, name: str, unit: str, crate_size: int, price: int) -> None:
+    fields = _product_fields(name, unit, crate_size, price)
     with db.write() as con:
         if _campaign(con, cid)["phase"] != "ouverte":
             raise Refus("On ajoute des produits seulement pendant les commandes.")
         con.execute("INSERT INTO products(campaign_id,name,unit,crate_size,crate_price)"
-                    " VALUES(?,?,?,?,?)", (cid, name, unit, crate_size, price))
+                    " VALUES(?,?,?,?,?)", (cid, *fields))
 
 
-def new_campaign(name: str, deadline: str) -> None:
+def edit_product(pid: int, name: str, unit: str, crate_size: int, price: int) -> None:
+    fields = _product_fields(name, unit, crate_size, price)
+    with db.write() as con:
+        p = _product(con, pid)
+        if p["phase"] not in ("ouverte", "ajustement"):
+            raise Refus("Les paiements sont ouverts : le prix ne peut plus changer.")
+        if p["phase"] == "ajustement" and crate_size != p["crate_size"]:
+            raise Refus("La taille de caisse ne change plus pendant l'ajustement.")
+        con.execute("UPDATE products SET name=?, unit=?, crate_size=?, crate_price=? WHERE id=?",
+                    (*fields, pid))
+
+
+def _campaign_fields(name: str, *dates: str) -> tuple:
     if not name.strip():
         raise Refus("Donne un nom à la commande.")
+    try:
+        known = [date.fromisoformat(d) for d in dates if d]
+    except ValueError:
+        raise Refus("Une des dates n'est pas valide.") from None
+    if known != sorted(known):
+        raise Refus("Les dates doivent se suivre : commandes, ajustement, puis retrait.")
+    return (name.strip()[:60], *dates)
+
+
+def new_campaign(name: str, order_end: str = "", adjust_end: str = "", pickup: str = "") -> None:
+    fields = _campaign_fields(name, order_end, adjust_end, pickup)
     with db.write() as con:
         c = current(con)
         if c and c["phase"] != "commandee":
             raise Refus("Termine d'abord la commande en cours.")
-        con.execute("INSERT INTO campaigns(name,deadline) VALUES(?,?)",
-                    (name.strip()[:60], deadline))
+        con.execute("INSERT INTO campaigns(name,order_end,adjust_end,pickup) VALUES(?,?,?,?)", fields)
 
 
-def set_deadline(cid: int, deadline: str) -> None:
+def edit_campaign(cid: int, name: str, order_end: str, adjust_end: str, pickup: str) -> None:
+    fields = _campaign_fields(name, order_end, adjust_end, pickup)
     with db.write() as con:
         _campaign(con, cid)
-        con.execute("UPDATE campaigns SET deadline=? WHERE id=?", (deadline, cid))
+        con.execute("UPDATE campaigns SET name=?, order_end=?, adjust_end=?, pickup=? WHERE id=?",
+                    (*fields, cid))
+
+
+def end_date(c) -> str:
+    """Date limite de l'étape en cours."""
+    return {"ouverte": c["order_end"], "ajustement": c["adjust_end"]}.get(c["phase"], "")
 
 
 def move_phase(cid: int, frm: str, step: int, force: bool = False) -> None:

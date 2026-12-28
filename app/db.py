@@ -16,7 +16,8 @@ CREATE TABLE IF NOT EXISTS sessions(
   expires_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS sms_log(id INTEGER PRIMARY KEY, created_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS campaigns(
-  id INTEGER PRIMARY KEY, name TEXT NOT NULL, deadline TEXT NOT NULL DEFAULT '',
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, order_end TEXT NOT NULL DEFAULT '',
+  adjust_end TEXT NOT NULL DEFAULT '', pickup TEXT NOT NULL DEFAULT '',
   phase TEXT NOT NULL DEFAULT 'ouverte'
     CHECK(phase IN ('ouverte','ajustement','paiement','commandee')),
   notified_phase TEXT NOT NULL DEFAULT '');

@@ -9,7 +9,7 @@
   {% elif c.phase == 'ajustement' %}Ajoute ou retire pour remplir chaque caisse. Dès qu'elle est pleine, elle se verrouille.
   {% elif c.phase == 'paiement' %}Les caisses sont bouclées. Paie ta part par virement ou en espèces.
   {% else %}La commande est passée. Voici ce qui t'attend.{% endif %}
-  {% if c.deadline|jour and c.phase in ('ouverte','ajustement') %}<strong>Jusqu'au {{ c.deadline|jour }}.</strong>{% endif %}</p>
+  {% if end_date(c)|jour %}<strong>Jusqu'au {{ end_date(c)|jour }}.</strong>{% endif %}{% if c.pickup|jour %} Retrait prévu le {{ c.pickup|jour }}.{% endif %}</p>
 </div>
 
 {% if c.phase in ('ouverte','ajustement') %}
