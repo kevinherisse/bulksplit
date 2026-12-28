@@ -406,6 +406,16 @@ def set_payment(cid: int, uid: int, method: str) -> None:
             con.execute("INSERT INTO payments VALUES(?,?,?)", (cid, uid, method))
 
 
+def picture(size: int, total: int, mine: int) -> dict:
+    """Dessin des caisses du plus grand format : gros ronds pleins, puis petits ronds.
+
+    `full` donne ma part (en %) dans chaque caisse pleine ; mes unités sont placées en premier.
+    """
+    n, rest = divmod(total, size)
+    return {"size": size, "rest": rest, "rest_mine": max(mine - n * size, 0),
+            "full": [round(100 * min(max(mine - i * size, 0), size) / size) for i in range(n)]}
+
+
 def board(con, uid: int) -> dict:
     """Tout ce qu'il faut pour afficher la commande en cours."""
     c = current(con)
@@ -417,9 +427,9 @@ def board(con, uid: int) -> dict:
                          " WHERE campaign_id=? ORDER BY p.id", (c["id"],)).fetchall():
         rows = con.execute("SELECT user_id AS id, qty FROM orders WHERE product_id=? AND qty>0", (p["id"],)).fetchall()
         total, sizes = sum(r["qty"] for r in rows), formats(con, p["id"])
-        products.append({**dict(p), **fill(sizes, total), "total": total,
-                         "formats": list(sizes.items()),
-                         "mine": next((r["qty"] for r in rows if r["id"] == uid), 0)})
+        mine = next((r["qty"] for r in rows if r["id"] == uid), 0)
+        products.append({**dict(p), **fill(sizes, total), **picture(max(sizes), total, mine),
+                         "total": total, "formats": list(sizes.items()), "mine": mine})
     sh = shares(con, c["id"])
     return {"c": c, "products": products, "shares": sh,
             "mine": next((s for s in sh if s["id"] == uid), None)}

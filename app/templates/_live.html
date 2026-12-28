@@ -18,11 +18,12 @@
   <article class="card product {% if p.locked %}locked{% endif %}" data-size="sm" style="--fruit:{{ p.color }}">
     <header>{% include "_thumb.html" %}<div><h2>{{ p.name }}</h2><p>{{ 'Caisses' if p.formats|length > 1 else 'Caisse' }} : {% for k, v in p.formats %}{{ k }} {{ p.unit }} à {{ v|euros }}{{ ', ' if not loop.last }}{% endfor %}</p></div></header>
     <section>
-      {% if p.target <= 60 %}
-      <div class="crate" role="img" aria-label="{{ p.total }} sur {{ p.target }} {{ p.unit }}, dont {{ p.mine }} pour toi">
-        {%- for i in range(p.target) %}<i class="{{ 'me' if i < p.mine else 'in' if i < p.total else '' }}"></i>{% endfor -%}
+      <div class="crates" role="img" aria-label="{{ p.total }} sur {{ p.target }} {{ p.unit }}, dont {{ p.mine }} pour toi">
+        {% for part in p.full %}<b class="full" style="--part:{{ part }}%"><span>{{ p.size }}<small>{{ p.unit }}</small></span></b>{% endfor %}
+        {% if p.rest or not p.full %}{% if p.size <= 60 %}<div class="crate">
+          {%- for i in range(p.size) %}<i class="{{ 'me' if i < p.rest_mine else 'in' if i < p.rest else '' }}"></i>{% endfor -%}
+        </div>{% else %}<progress max="{{ p.size }}" value="{{ p.rest }}">{{ p.rest }}</progress>{% endif %}{% endif %}
       </div>
-      {% else %}<progress max="{{ p.target }}" value="{{ p.total }}">{{ p.total }}</progress>{% endif %}
       <p class="count"><strong>{{ p.total }}/{{ p.target }} {{ p.unit }}</strong>
         {% if p.locked %}<span class="badge ok">complet</span>
         {% elif p.total and p.ok %}<span class="badge" data-variant="secondary">compte rond</span>

@@ -370,3 +370,10 @@ def test_photo_and_color(base):
         web.post("/admin/produit", data={**form, "cid": 2, "pid": 2, "no_photo": "1"})
         assert web.get("/photo/2").status_code == 404
         core.drop_product(2)
+
+
+def test_picture():
+    assert core.picture(9, 17, 6) == {"size": 9, "rest": 8, "rest_mine": 0, "full": [67]}
+    assert core.picture(9, 18, 12) == {"size": 9, "rest": 0, "rest_mine": 0, "full": [100, 33]}
+    assert core.picture(9, 13, 11) == {"size": 9, "rest": 4, "rest_mine": 2, "full": [100]}
+    assert core.picture(9, 0, 0)["full"] == []
