@@ -32,7 +32,8 @@ def set_mode(new: str) -> None:
     with db.write() as con:
         # Sans ce contrôle, ces personnes (ou toi) ne pourraient plus se connecter.
         missing = [r["name"] for r in con.execute(
-            f"SELECT name FROM users WHERE active=1 AND {field}='' ORDER BY name")]
+            f"SELECT name FROM users WHERE active=1 AND {field}='' AND (phone IS NOT NULL OR email<>'')"
+            " ORDER BY name")]      # sans aucun contact : la personne entre par un lien
         if missing:
             raise core.Refus(f"Il manque {label} de : {', '.join(missing)}. "
                              "Complète d'abord l'onglet Utilisateurs.")

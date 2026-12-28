@@ -2,7 +2,7 @@
 import re
 import time
 
-from . import channels, config, core, db
+from . import channels, config, core, db, invite
 
 VARS = {"organisateur": "ton prénom", "contact": "contact", "coordonnees": "numéro ou e-mail",
         "envoi": "moyens d'envoi", "mois": "durée des campagnes", "jours": "durée de connexion",
@@ -69,6 +69,8 @@ def blocks(source: str | None = None) -> list[tuple[str, object]]:
         "mois": _s(months(), "mois", "mois"), "jours": _s(session_days(), "jour", "jours"),
         "paiement": f"Si tu règles avec {config.PAY_NAME}, tu quittes ce site et ses propres règles "
                     "s'appliquent." if config.PAY_URL else ""}
+    if invite.token():
+        values["coordonnees"] += " si tu l'as donné" + ("e" if m == "email" else "")
     out: list[tuple[str, object]] = []
     for line in re.sub(r"\{(\w+)\}", lambda x: values.get(x[1], ""), source or text()).splitlines():
         line = line.strip()

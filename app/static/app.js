@@ -50,7 +50,7 @@ document.addEventListener('click', async e => {
   const text = b.dataset.share;
   try {
     if (navigator.share) return await navigator.share({text});
-    await navigator.clipboard.writeText(text); b.textContent = 'Invitation copiée';
+    await navigator.clipboard.writeText(text); b.textContent = b.dataset.done || 'Invitation copiée';
   } catch (err) { if (err.name !== 'AbortError') prompt('Copie ce message :', text); }
 });
 document.addEventListener('click', e => {

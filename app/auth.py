@@ -82,6 +82,14 @@ def user_for(token: str | None):
                            (h(token), time.time())).fetchone()
 
 
+def renew(token: str | None) -> bool:
+    """Prolonge la connexion de quelqu'un qui revient ; vrai si le cookie est à renouveler."""
+    days, now = policy.session_days(), time.time()
+    with db.write() as con:
+        return con.execute("UPDATE sessions SET expires_at=? WHERE token_hash=? AND expires_at>? AND expires_at<?",
+                           (now + days * 86400, h(token or ""), now, now + days * 43200)).rowcount == 1
+
+
 def logout(token: str | None) -> None:
     if token:
         with db.write() as con:

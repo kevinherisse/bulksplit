@@ -23,7 +23,9 @@ them together until every crate is full. The interface is in French only for now
 
 - Plusieurs formats de caisse par produit (2, 6, 9 kg) : la combinaison la moins chère est trouvée toute seule.
 - Clics simultanés sans conflit : deux personnes ne peuvent pas prendre la même dernière place.
-- Connexion sans mot de passe, par code reçu en **SMS** ou par **e-mail**. L'e-mail seul suffit.
+- **Aucun compte à créer** : un lien d'invitation pour tout le groupe, chacun donne son prénom et commande.
+- Un lien personnel, facultatif, pour revenir depuis un autre appareil.
+- Ou connexion sans mot de passe, par code reçu en **SMS** ou par **e-mail**. C'est toujours le cas pour les admins.
 - Messages automatiques et rappels, aux textes modifiables.
 - Paiement par lien (Lydia, PayPal…), virement, Wero ou espèces. Le site ne touche jamais l'argent.
 - Frais de port facultatifs, photos ou emojis des produits, dates par étape.
@@ -62,6 +64,15 @@ Lance un seul processus de l'application : les envois automatiques tournent deda
 
 Le fichier [`.env.example`](.env.example) documente toutes les variables. Le reste se règle dans
 l'interface, avec le bouton « Gérer » : produits, dates, personnes, textes des messages, données personnelles.
+
+### Accès par lien
+
+Dans « Utilisateurs », crée le lien d'invitation et colle-le dans votre discussion. À savoir :
+
+- Qui a le lien peut entrer tant que la commande est ouverte. S'il circule trop, remplace-le : les inscrits gardent leur accès.
+- Un prénom déjà pris est refusé, pour que personne ne prenne la place d'un autre.
+- Un lien personnel ouvre le compte de quelqu'un, comme une clé. Seule son empreinte est enregistrée, et il n'ouvre jamais un compte admin.
+- Sans contact, pas de rappel automatique : le bouton « Partager dans votre discussion » prépare le message.
 
 ### E-mail
 

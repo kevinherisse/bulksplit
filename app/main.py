@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import auth, channels, config, core, db, jobs, look, mail, policy, privacy, setup, sms, texts
+from . import auth, channels, config, core, db, invite, jobs, look, mail, policy, privacy, setup, sms, texts
 from .core import Refus
 
 HERE = Path(__file__).parent
@@ -107,7 +107,10 @@ def page(request, name, status=200, **ctx):
 
 
 def signed_in(token: str):
-    r = RedirectResponse("/", 303)
+    return keep_cookie(RedirectResponse("/", 303), token)
+
+
+def keep_cookie(r, token: str):
     r.set_cookie(COOKIE, token, max_age=policy.session_days() * 86400, httponly=True, samesite="lax",
                  secure=config.BASE_URL.startswith("https"))
     return r
@@ -192,6 +195,43 @@ def link_use(request: Request, link: str):
     return page(request, "login.html", 400, step="phone", error="Ce lien a expiré. Redemande un code.")
 
 
+# --- Accès par lien, sans e-mail ni numéro ------------------------------------
+
+@app.get("/rejoindre/{token}", response_class=HTMLResponse)
+def join_page(request: Request, token: str):
+    if auth.user_for(request.cookies.get(COOKIE)):
+        return RedirectResponse("/", 303)
+    ok = invite.valid(token)
+    return page(request, "rejoindre.html", 200 if ok else 404, step="join" if ok else "dead")
+
+
+@app.post("/rejoindre/{token}", response_class=HTMLResponse)
+def join(request: Request, token: str, name: str = Form("")):
+    if auth.user_for(request.cookies.get(COOKIE)):
+        return RedirectResponse("/", 303)
+    if not invite.valid(token):
+        return page(request, "rejoindre.html", 404, step="dead")
+    try:
+        uid = invite.join(token, name)
+    except Refus as e:
+        return page(request, "rejoindre.html", 409, step="join", error=str(e), first_name=name)
+    return signed_in(auth.open_session(uid))
+
+
+@app.get("/acces/{key}", response_class=HTMLResponse)
+def access_page(request: Request, key: str):
+    # Un appui reste nécessaire : l'aperçu d'une messagerie n'ouvre pas de session.
+    u = invite.owner(key)
+    return page(request, "rejoindre.html", 200 if u else 404, step="back" if u else "dead", owner=u)
+
+
+@app.post("/acces/{key}", response_class=HTMLResponse)
+def access(request: Request, key: str):
+    if u := invite.owner(key):
+        return signed_in(auth.open_session(u["id"]))
+    return page(request, "rejoindre.html", 404, step="dead")
+
+
 @app.post("/deconnexion")
 def logout(request: Request):
     auth.logout(request.cookies.get(COOKIE))
@@ -208,14 +248,26 @@ def privacy_page(request: Request):
                 policy=policy.blocks())
 
 
-def render_me(request, user, error="", status=200):
-    return page(request, "moi.html", status, user=user, error=error, tab="moi",
+def render_me(request, user, error="", status=200, link=""):
+    return page(request, "moi.html", status, user=user, error=error, tab="moi", link=link,
                 pending=privacy.pending_email(user["id"]))
 
 
 @app.get("/moi", response_class=HTMLResponse)
 def my_page(request: Request, user=Depends(me)):
     return render_me(request, user)
+
+
+@app.post("/moi/lien")
+def my_link(request: Request, later: str = Form(""), user=Depends(me)):
+    if later:
+        with db.write() as con:
+            con.execute("UPDATE users SET asked=1 WHERE id=?", (user["id"],))
+        return RedirectResponse("/", 303)
+    try:
+        return render_me(request, user, link=invite.personal_link(user["id"]))
+    except Refus as e:
+        return render_me(request, user, str(e), 409)
 
 
 @app.post("/moi/sms")
@@ -276,7 +328,8 @@ def render_board(request, user, name="board.html", status=200, error=""):
 
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request, user=Depends(me)):
-    return render_board(request, user)
+    r, token = render_board(request, user), request.cookies.get(COOKIE)
+    return keep_cookie(r, token) if auth.renew(token) else r
 
 
 @app.get("/vue", response_class=HTMLResponse)
@@ -363,11 +416,13 @@ def render_admin(request, user, tab="campagne", error="", done="", status=200, *
             "SELECT 1 FROM notices WHERE campaign_id=? AND key=?", (c["id"], c["phase"])).fetchone())
         extra["auto_soon"] = jobs.auto_notice(con, c)
         extra["welcome"] = jobs.is_auto(con, "bienvenue")
+        extra["silent"] = [u["name"] for u in users if not channels.contact(u)]
         if tab == "campagne" and (not c or c["phase"] == "commandee"):
             extra["sources"] = core.sources(con)
             extra.setdefault("draft", {"rows": [BLANK]})
         else:
             extra.pop("draft", None)
+    extra.update(invite_url=invite.url(), share=invite.share_text(c))
     return page(request, f"admin_{tab}.html", status, user=user, users=users, tab=tab, TABS=TABS,
                 error=error, done=done, **data, **extra)
 
@@ -573,13 +628,15 @@ def a_privacy_text(request: Request, text: str = Form(""), action: str = Form(""
     return RedirectResponse("/admin/donnees", 303)
 
 
-def user_fields(con, uid: int, name: str, phone: str, email: str) -> tuple:
+def user_fields(con, uid: int, name: str, phone: str, email: str, by_link: bool = False) -> tuple:
     """Vérifie les coordonnées selon les moyens d'envoi autorisés."""
     if not name.strip():
         raise Refus("Il faut un prénom.")
     phone = core.normalize_phone(phone) if phone.strip() else None
     email = mail.valid(email) if email.strip() else ""
     mode = channels.mode()
+    if by_link and not phone and not email:
+        return name.strip()[:40], None, ""             # entre avec un lien, sans contact
     if mode == "sms" and not phone:
         raise Refus("Il faut un numéro de téléphone.")
     if mode == "email" and not email:
@@ -608,10 +665,14 @@ def edit_user(uid: int, name: str, phone: str, is_admin: bool, by: int, email: s
         mode = channels.mode()
         phone = old["phone"] or "" if mode == "email" else phone
         email = old["email"] if mode == "sms" or email is None else email
-        name, phone, email = user_fields(con, uid, name, phone, email)
+        by_link = not old["phone"] and not old["email"] and not is_admin
+        name, phone, email = user_fields(con, uid, name, phone, email, by_link)
         # On ne peut pas perdre ses propres droits par erreur.
         con.execute("UPDATE users SET name=?, phone=?, email=?, is_admin=? WHERE id=?",
                     (name, phone, email, int(is_admin or uid == by), uid))
+        if is_admin and not old["is_admin"]:           # un admin n'entre plus par lien, ni par une session ouverte ainsi
+            con.execute("UPDATE users SET key_hash='' WHERE id=?", (uid,))
+            con.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
         if (phone, email) != (old["phone"], old["email"]):
             con.execute("UPDATE logins SET used=1 WHERE user_id=?", (uid,))
             if uid != by:
@@ -638,6 +699,20 @@ def a_user(request: Request, tasks: BackgroundTasks, uid: int = Form(0), name: s
         tasks.add_task(jobs.deliver, [(to, texts.build("bienvenue", new["name"], "@" in to))])
         r.background = tasks
     return r
+
+
+@app.post("/admin/utilisateur/{uid}/lien")
+def a_user_link(request: Request, uid: int, user=Depends(admin)):
+    try:
+        link = invite.personal_link(uid)
+    except Refus as e:
+        return render_admin(request, user, "utilisateurs", str(e), status=409)
+    return render_admin(request, user, "utilisateurs", link_for=uid, link=link)
+
+
+@app.post("/admin/invitation")
+def a_invite(request: Request, action: str = Form(""), user=Depends(admin)):
+    return act(request, user, "utilisateurs", invite.disable if action == "off" else invite.renew)
 
 
 @app.post("/admin/utilisateur/{uid}/retirer")
@@ -696,7 +771,11 @@ def a_notify(request: Request, tasks: BackgroundTasks, cid: int = Form(...), use
     if not messages:
         return render_admin(request, user, error="Le groupe est déjà prévenu pour cette étape.", status=409)
     tasks.add_task(jobs.deliver, messages)
-    return render_admin(request, user, done=f"{len(messages)} messages en cours d'envoi.")
+    sent = sum(1 for to, _ in messages if to)
+    done = f"{sent} message{'s' if sent > 1 else ''} en cours d'envoi."
+    if sent < len(messages):
+        done += " Partage aussi le message dans votre discussion : certains n'ont pas donné de contact."
+    return render_admin(request, user, done=done)
 
 
 @app.get("/sante", response_class=PlainTextResponse)

@@ -1,0 +1,107 @@
+"""Accès sans e-mail, téléphone ni mot de passe.
+
+Un lien d'invitation, commun au groupe, permet d'entrer avec un simple prénom. Chacun peut ensuite
+créer son lien personnel pour revenir depuis un autre appareil. Seule son empreinte est gardée.
+"""
+import hmac
+import secrets
+import time
+import unicodedata
+from collections import deque
+
+from . import auth, config, core, db
+
+MAX_PEOPLE, MAX_PER_HOUR = 300, 40      # limite les dégâts si le lien circule trop
+_recent: deque = deque()
+
+
+def token() -> str:
+    with db.read() as con:
+        r = con.execute("SELECT value FROM settings WHERE key='join_token'").fetchone()
+    return r["value"] if r else ""
+
+
+def url() -> str:
+    return f"{config.BASE_URL}/rejoindre/{t}" if (t := token()) else ""
+
+
+def renew() -> None:
+    """Crée le lien d'invitation, ou le remplace : l'ancien cesse de marcher aussitôt."""
+    with db.write() as con:
+        con.execute("INSERT OR REPLACE INTO settings VALUES('join_token',?)", (secrets.token_urlsafe(16),))
+
+
+def disable() -> None:
+    with db.write() as con:
+        con.execute("DELETE FROM settings WHERE key='join_token'")
+
+
+def valid(given: str) -> bool:
+    t = token()
+    return bool(t) and hmac.compare_digest(given.encode(), t.encode())
+
+
+def _same(name: str) -> str:
+    """« Léa », « lea » et « LEA  » se ressemblent trop pour être deux personnes."""
+    flat = unicodedata.normalize("NFKD", name).casefold()
+    return "".join(ch for ch in flat if ch.isalnum())
+
+
+def join(given: str, name: str) -> int:
+    name = " ".join("".join(ch for ch in name if ch.isprintable()).split())[:40]
+    if not any(ch.isalpha() for ch in name):
+        raise core.Refus("Entre ton prénom.")
+    now = time.time()
+    while _recent and _recent[0] < now - 3600:
+        _recent.popleft()
+    if len(_recent) >= MAX_PER_HOUR:
+        raise core.Refus("Beaucoup de monde arrive en même temps. Réessaie dans une heure.")
+    with db.write() as con:
+        r = con.execute("SELECT value FROM settings WHERE key='join_token'").fetchone()
+        if not r or not hmac.compare_digest(given.encode(), r["value"].encode()):
+            raise core.Refus("Ce lien d'invitation n'est plus valable.")
+        c = core.current(con)
+        if c and c["phase"] not in ("ouverte", "ajustement"):
+            raise core.Refus("Cette commande est déjà bouclée. Reviens avec ce lien pour la prochaine !")
+        people = [u["name"] for u in con.execute("SELECT name FROM users WHERE active=1")]
+        if len(people) >= MAX_PEOPLE:
+            raise core.Refus("Le groupe est complet.")
+        if _same(name) in map(_same, people):
+            raise core.Refus(f"Il y a déjà « {name} » dans le groupe. Si c'est toi, ouvre ton lien personnel ou "
+                             f"demande à {config.ORGANIZER} de te le renvoyer. Sinon, ajoute l'initiale de ton nom.")
+        uid = con.execute("INSERT INTO users(name) VALUES(?)", (name,)).lastrowid
+    _recent.append(now)
+    return uid
+
+
+def personal_link(uid: int) -> str:
+    """Nouveau lien personnel ; le précédent ne marche plus."""
+    key = secrets.token_urlsafe(24)
+    with db.write() as con:
+        u = con.execute("SELECT is_admin FROM users WHERE id=? AND active=1", (uid,)).fetchone()
+        if not u:
+            raise core.Refus("Utilisateur introuvable.")
+        if u["is_admin"]:
+            raise core.Refus("Un admin se connecte toujours avec un code, jamais avec un lien.")
+        con.execute("UPDATE users SET key_hash=?, asked=1 WHERE id=?", (auth.h(key), uid))
+    return f"{config.BASE_URL}/acces/{key}"
+
+
+def owner(key: str):
+    with db.read() as con:
+        return con.execute("SELECT * FROM users WHERE key_hash=? AND active=1 AND is_admin=0",
+                           (auth.h(key),)).fetchone()
+
+
+def share_text(c) -> str:
+    """Message prêt à coller dans la discussion du groupe."""
+    if not c:
+        return ""
+    end, link = core.window(c)[1], url() or config.BASE_URL
+    until = f" jusqu'au {core.fr(end)}" if end else ""
+    pickup = f" Retrait prévu le {core.fr(c['pickup'])}." if c["pickup"] else ""
+    return {
+        "ouverte": f"Salut ! Les commandes sont ouvertes{until} : {c['name']}. Choisis ce que tu veux ici : {link}",
+        "ajustement": f"On complète les caisses{until} ! Regarde ce qui manque et ajuste ta part : {link}",
+        "paiement": f"Les caisses sont complètes ! Regarde ta part et avance l'argent à {config.ORGANIZER} : {config.BASE_URL}",
+        "commandee": f"La commande est passée !{pickup} Le détail de ta part : {config.BASE_URL}"}[c["phase"]]

@@ -69,7 +69,7 @@ def export(uid: int) -> dict:
                     "produits": [{"nom": x["name"], "quantite": x["qty"], "unite": x["unit"],
                                   "euros": x["cents"] / 100, "remis": bool(x["delivered"])} for x in s["lines"]]})
     return {"prenom": u["name"], "telephone": u["phone"], "email": u["email"] or None,
-            "messages_par": "email" if "@" in channels.contact(u) else "sms", "administrateur": bool(u["is_admin"]), "commandes": campaigns}
+            "messages_par": ("email" if "@" in to else "sms") if (to := channels.contact(u)) else None, "administrateur": bool(u["is_admin"]), "commandes": campaigns}
 
 
 def erase(uid: int) -> None:
@@ -85,7 +85,7 @@ def erase(uid: int) -> None:
             raise core.Refus("Il reste des fruits à récupérer. L'effacement sera possible une fois la liste "
                              "de retrait cochée, ou 7 jours après la date de retrait.")
         con.execute("UPDATE users SET name='Ancien membre', phone=NULL, email='', channel='sms',"
-                    " is_admin=0, active=0 WHERE id=?", (uid,))
+                    " key_hash='', is_admin=0, active=0 WHERE id=?", (uid,))
         for table in ("sessions", "logins", "email_codes"):
             con.execute(f"DELETE FROM {table} WHERE user_id=?", (uid,))
 

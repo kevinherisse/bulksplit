@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="login">
+  <p class="brand big"><i></i><span>{{ site_name.partition(' ')[0] }} <span class="nom">{{ site_name.partition(' ')[2] }}</span></span></p>
+  <div class="card">
+  {% if step == 'join' %}
+    <header><h2>Bienvenue !</h2><p>{{ config.ORGANIZER }} t'invite à sa commande groupée. Ton prénom suffit : pas de mot de passe, pas d'e-mail.</p></header>
+    <section><form method="post" class="stack">
+      {% if error %}<div class="alert" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div>{% endif %}
+      <div class="field"><label for="name">Ton prénom</label>
+        <input class="input" id="name" name="name" autocomplete="given-name" maxlength="40" value="{{ first_name or '' }}" required autofocus></div>
+      <button class="btn" data-size="lg">Voir la commande</button>
+      <p class="muted">Seul {{ config.ORGANIZER }} voit qui commande quoi.</p>
+    </form></section>
+  {% elif step == 'back' %}
+    <header><h2>Re-bonjour {{ owner.name }} !</h2><p>Tu vas retrouver ta commande sur cet appareil.</p></header>
+    <section><form method="post" class="stack"><button class="btn" data-size="lg">Continuer</button></form></section>
+  {% else %}
+    <header><h2>Ce lien ne marche plus</h2><p>Il a été remplacé ou désactivé. Demande le nouveau à {{ config.ORGANIZER }}.</p></header>
+    <section><a class="btn" data-variant="outline" href="/connexion">Me connecter autrement</a></section>
+  {% endif %}
+  </div>
+</section>
+{% endblock %}

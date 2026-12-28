@@ -2,9 +2,11 @@
 {% from "_product_fields.html" import product_fields %}
 {% macro campaign_fields(c) %}
   <div class="field"><label for="cn">Nom de la campagne</label><input class="input" id="cn" name="name" value="{{ c.name }}" placeholder="Fruits de janvier" maxlength="40" required></div>
+  <details class="dates" {% if c.order_start or c.order_end or c.adjust_start or c.adjust_end or c.pay_start or c.pay_end or c.pickup %}open{% endif %}><summary class="btn" data-variant="outline">Dates (facultatif)</summary><div class="more stack">
+  <p class="muted">Sans date, tu passes d'une étape à l'autre toi-même. Avec, c'est automatique.</p>
   {% for p, w in WINDOWS.items() %}<fieldset class="phase"><legend>{{ LABELS[p] }}</legend>
     {% for k in w %}<div class="field"><label for="{{ k }}">{{ 'Début' if loop.first else 'Fin' }}</label><input class="input" type="date" id="{{ k }}" name="{{ k }}" value="{{ c[k] }}"></div>{% endfor %}</fieldset>{% endfor %}
-  <div class="field"><label for="pickup">Retrait des fruits</label><input class="input" type="date" id="pickup" name="pickup" value="{{ c.pickup }}"></div>
+  <div class="field"><label for="pickup">Retrait des fruits</label><input class="input" type="date" id="pickup" name="pickup" value="{{ c.pickup }}"></div></div></details>
   <fieldset class="ship"><label class="check"><input class="input" type="checkbox" name="ship_on" value="1" {% if c.shipping %}checked{% endif %}> Ajouter des frais de port</label>
     <div class="two"><div class="field"><label for="sa">Montant total (€)</label><input class="input" id="sa" name="ship_amount" inputmode="decimal" value="{{ c.ship_amount if c.ship_amount is defined else c.shipping|euros|replace(' €','') if c.shipping }}" placeholder="12,00"></div>
     <div class="field"><label for="sm">Répartition</label><select class="select" id="sm" name="ship_mode"><option value="egal">À parts égales</option><option value="montant" {% if c.ship_mode == 'montant' %}selected{% endif %}>Selon le montant</option></select></div></div></fieldset>
@@ -23,9 +25,12 @@
     {% if c.phase != 'ouverte' %}<button class="btn" data-variant="outline" name="step" value="-1">Revenir à l'étape précédente</button>{% endif %}
   </form>{% endif %}
   {% if c.phase == 'commandee' %}<a class="btn" href="/admin/retrait">Liste pour le jour du retrait</a>{% endif %}
+  {% if not invite_url and c.phase in ('ouverte','ajustement') %}<a class="btn" data-variant="outline" href="/admin/utilisateurs">Inviter le groupe avec un lien</a>
+  {% elif share %}<button type="button" class="btn" data-variant="outline" data-share="{{ share }}" data-done="Message copié">Partager dans votre discussion</button>{% endif %}
   {% if notified %}<p class="muted">Groupe prévenu pour cette étape.</p>
   {% else %}<form method="post" action="/admin/prevenir" class="stack"><input type="hidden" name="cid" value="{{ c.id }}">
-    <button class="btn" data-variant="secondary">Prévenir le groupe{{ ' maintenant' if auto_soon }}</button></form>
+    <button class="btn" data-variant="secondary">Prévenir par {{ {'sms':'SMS','email':'e-mail','both':'SMS ou e-mail'}[mode] }}{{ ' maintenant' if auto_soon }}</button></form>
+    {% if silent %}<p class="muted">Sans contact, donc pas prévenu{{ 's' if silent|length > 1 }} : {{ silent|join(', ') }}.</p>{% endif %}
     {% if auto_soon %}<p class="muted">{% if c.phase == 'ouverte' and closed_reason(c) %}Sinon, message automatique le jour de l'ouverture, dès 9 h.{% else %}Sinon, message automatique dans quelques minutes (entre 9 h et 20 h).{% endif %}</p>{% endif %}{% endif %}
 </section></article>
 {% if c.phase != 'commandee' %}{% set editable = c.phase in ('ouverte','ajustement') %}

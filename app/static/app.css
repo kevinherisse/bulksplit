@@ -100,3 +100,5 @@ main:has(#live){padding-bottom:2rem}.ask-mail{border:2px solid var(--primary)}
 .row-product{border:1px solid var(--border);border-radius:.75rem;padding:.875rem;margin:0;display:grid;gap:.5rem;min-width:0}.row-product>.btn{justify-self:start}
 .import{padding-bottom:1.25rem;border-bottom:1px solid var(--border)}.import .select{width:100%;min-height:2.75rem;font-size:1rem}
 .add>h3{margin:.5rem 0 0;font-size:1.0625rem;font-weight:650}
+.hint{margin:1rem 0 0;font-size:.875rem}.newlink{flex-basis:100%;padding:.875rem;border:2px solid var(--primary);border-radius:.75rem}.newlink p{margin:0}
+nav.tabs{grid-template-columns:repeat(3,1fr)}

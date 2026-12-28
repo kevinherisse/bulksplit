@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import auth, channels, config, core, db, jobs, look, mail, main, policy, privacy, sms, texts
+from app import auth, channels, config, core, db, invite, jobs, look, mail, main, policy, privacy, sms, texts
 
 
 @pytest.fixture
@@ -858,3 +858,108 @@ def test_new_campaign_with_products(base):
         assert q("SELECT price FROM formats WHERE product_id=1") == 2500          # l'ancienne ne bouge pas
         assert q("SELECT data FROM photos WHERE product_id=1") == q("SELECT data FROM photos WHERE product_id=2")
         assert "Citrons" in web.get("/admin").text and web.get("/admin/produits").status_code == 404
+
+
+def test_join_with_only_a_first_name(base, monkeypatch):
+    invite._recent.clear()
+    with TestClient(main.app) as boss, TestClient(main.app) as web, TestClient(main.app) as other:
+        boss.cookies.set(main.COOKIE, auth.check_code("+33600000000", code_of("+33600000000")))
+        assert web.get("/rejoindre/").status_code == 404 and web.get("/rejoindre/x").status_code == 404
+        assert "Inviter le groupe avec un lien" in boss.get("/admin").text
+        boss.post("/admin/invitation", data={"action": "new"})
+        assert "Partager dans votre discussion" in boss.get("/admin").text
+        path = "/rejoindre/" + invite.token()
+        assert path in boss.get("/admin/utilisateurs").text
+        assert "Ton prénom" in web.get(path).text and web.post(path, data={"name": " 12 "}).status_code == 409
+        assert "Oranges" in web.post(path, data={"name": "Zoé"}).text
+        uid = q("SELECT id FROM users WHERE name='Zoé'")
+        assert web.post("/ajuster", data={"product": 1, "delta": 1}).status_code == 200
+        assert web.get("/admin", follow_redirects=False).status_code == 303   # simple membre
+        assert "Oranges" in web.get(path).text                                # déjà connecté : pas de doublon
+        for name in ("Zoé", " zoe ", "ZOÉ"):                                  # pas d'usurpation
+            assert "Il y a déjà" in other.post(path, data={"name": name}).text
+        assert "sans contact" in boss.get("/admin/utilisateurs").text
+        assert "tu ne pourras pas revenir" in web.get("/").text               # avant de quitter sans lien
+        # Lien personnel : montré une fois, réutilisable, remplaçable.
+        first = re.search(r"/acces/[\w-]{20,}", web.post("/moi/lien").text).group()
+        assert first not in web.get("/moi").text
+        assert q("SELECT COUNT(*) FROM users WHERE key_hash=?", first.split("/")[-1]) == 0
+        assert "Zoé" in other.get(first).text and "Connexion" in other.get("/").text   # l'aperçu n'ouvre rien
+        assert "1 kg" in other.post(first).text
+        again = re.search(r"/acces/[\w-]{20,}", boss.post(f"/admin/utilisateur/{uid}/lien").text).group()
+        other.post("/deconnexion")
+        assert other.post(first).status_code == 404 and other.post(again).status_code == 200
+        # Renommer sans contact est possible ; devenir admin demande un contact et coupe le lien.
+        assert boss.post("/admin/utilisateur", data={"uid": uid, "name": "Zoé B"}).status_code == 200
+        assert q("SELECT name FROM users WHERE id=?", uid) == "Zoé B"
+        assert boss.post("/admin/utilisateur", data={"uid": uid, "name": "Zoé B", "is_admin": "1"}).status_code == 409
+        boss.post("/admin/utilisateur", data={"uid": uid, "name": "Zoé B", "is_admin": "1", "phone": "0612121212"})
+        assert other.post(again).status_code == 404 and "Connexion" in web.get("/").text
+        boss.post("/admin/invitation", data={"action": "new"})
+        assert other.get(path).status_code == 404                             # ancien lien coupé
+        boss.post("/admin/invitation", data={"action": "off"})
+        assert invite.url() == ""
+
+
+def test_join_limits(base, monkeypatch):
+    invite._recent.clear()
+    invite.renew()
+    t = invite.token()
+    monkeypatch.setattr(invite, "MAX_PER_HOUR", 2)
+    a = invite.join(t, "Anna")
+    invite.join(t, "Boris")
+    with pytest.raises(core.Refus, match="heure"):
+        invite.join(t, "Chloé")
+    invite._recent.clear()
+    with pytest.raises(core.Refus, match="admin"):
+        main.save_user("Chef", "0611111111", True)
+        invite.personal_link(q("SELECT id FROM users WHERE name='Chef'"))
+    link = invite.personal_link(a)
+    privacy.erase(a)
+    assert invite.owner(link.split("/")[-1]) is None
+    with db.write() as con:
+        con.execute("UPDATE campaigns SET phase='paiement'")
+    with pytest.raises(core.Refus, match="bouclée"):
+        invite.join(t, "Dora")
+
+
+def test_silent_members(base, monkeypatch):
+    invite._recent.clear()
+    invite.renew()
+    uid = invite.join(invite.token(), "Zoé")
+    monkeypatch.setattr(config, "MAIL_MODE", "console")
+    with db.write() as con:
+        con.execute("UPDATE users SET email='u'||id||'@exemple.fr' WHERE phone IS NOT NULL")
+    channels.set_mode("email")                                                # ne bloque pas
+    assert privacy.export(uid)["messages_par"] is None
+    monkeypatch.setattr(mail, "send", lambda *a: None)
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, auth.open_session(uid))
+        for url in ("/", "/moi", "/confidentialite"):
+            assert web.get(url).status_code == 200 and "None" not in web.get(url).text
+        web.cookies.set(main.COOKIE, auth.open_session(q("SELECT id FROM users WHERE is_admin=1")))
+        assert "Partage aussi" in web.post("/admin/prevenir", data={"cid": 1}).text
+
+
+def test_returning_member_stays_connected(base):
+    token = auth.open_session(1)
+    assert not auth.renew(token)                                              # toute récente
+    with db.write() as con:
+        con.execute("UPDATE sessions SET expires_at=?", (core.time.time() + 86400,))
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, token)
+        assert "max-age" in web.get("/").headers["set-cookie"].lower()
+    assert q("SELECT expires_at FROM sessions") > core.time.time() + 80 * 86400
+    with db.write() as con:
+        con.execute("UPDATE sessions SET expires_at=1")
+    assert not auth.renew(token) and not auth.renew(None)                     # expirée : ne revit pas
+
+
+def test_old_database_gets_new_column(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "old.db"))
+    con = db.connect()
+    con.executescript(db.SCHEMA + "INSERT INTO users(name,phone) VALUES('Ancienne','+33611111111');")
+    con.close()
+    db.init()
+    db.init()
+    assert q("SELECT key_hash FROM users") == ""

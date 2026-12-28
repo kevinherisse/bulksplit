@@ -10,7 +10,8 @@
       <div class="field"><label for="phone">{{ {'sms':'Numéro de téléphone','email':'Adresse e-mail','both':'Numéro ou e-mail'}[mode] }}</label>
         <input class="input" id="phone" name="phone" type="{{ {'sms':'tel','email':'email','both':'text'}[mode] }}" autocomplete="{{ {'sms':'tel','email':'email','both':'username'}[mode] }}" autocapitalize="none" placeholder="{{ 'prenom@exemple.fr' if mode == 'email' else '06 12 34 56 78' }}" value="{{ phone or '' }}" required autofocus></div>
       <button class="btn" data-size="lg">Recevoir mon code</button>
-    </form></section>
+    </form>
+    <p class="muted hint">Tu as reçu un lien ? Ouvre-le directement, il n'y a rien à remplir ici.</p></section>
   {% elif step == "code" %}
     <header><h2>Ton code</h2><p>Si {{ phone }} est inscrit, un code vient de partir {% if '@' in phone %}par e-mail. Pense à regarder dans les indésirables{% else %}par SMS{% if config.OVH_SENDER %} de {{ config.OVH_SENDER }}{% else %} (numéro à 5 chiffres){% endif %}{% if mode == 'both' and not by_sms %}, ou par e-mail si tu l'as choisi{% endif %}{% endif %}.</p></header>
     <section><form method="post" action="/connexion/code" class="stack">

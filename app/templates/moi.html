@@ -2,8 +2,11 @@
 {% block main %}
 {% if error %}<div class="alert notice" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div>{% endif %}
 <div class="intro"><h1>Mon compte</h1><p>{{ user.name }}{% if user.phone and mode != 'email' %}, {{ user.phone }}{% endif %}</p></div>
+{% if not user.is_admin %}<article class="card" id="lien"><header><h2>Mon lien personnel</h2><p>{% if link %}Garde-le pour toi : il ouvre ton compte. Il ne sera plus affiché ensuite.{% else %}Pour retrouver ta commande sur un autre appareil, sans code.{% endif %}</p></header><section class="stack">
+  {% if link %}<strong class="url">{{ link }}</strong><button class="btn" data-share="{{ link }}" data-done="Lien copié">Copier ou m'envoyer le lien</button><a class="btn" data-variant="outline" href="/">Voir la commande</a>
+  {% else %}<form method="post" action="/moi/lien" {% if user.key_hash %}data-confirm="Créer un nouveau lien ? L'ancien ne marchera plus."{% endif %}><button class="btn" data-variant="outline">{{ 'Remplacer mon lien' if user.key_hash else 'Créer mon lien' }}</button></form>{% endif %}</section></article>{% endif %}
 {% if mode != 'sms' %}<article class="card"><header><h2>Recevoir mes messages</h2>
-  <p>{% set by_mail = mode == 'email' or user.email and (user.channel == 'email' or not user.phone) %}{% if by_mail %}Par e-mail, à {{ user.email }}{% else %}Par SMS, au {{ user.phone }}{% endif %}</p></header>
+  <p>{% set silent = not user.email and not user.phone %}{% set by_mail = not silent and mode == 'email' or user.email and (user.channel == 'email' or not user.phone) %}{% if silent %}Tu n'en reçois pas. Si tu veux être prévenu des étapes, laisse une adresse : c'est facultatif.{% elif by_mail %}Par e-mail, à {{ user.email }}{% else %}Par SMS, au {{ user.phone }}{% endif %}</p></header>
 <section class="stack">
 {% if pending %}<form method="post" action="/moi/email/code" class="stack">
     <div class="field"><label for="mc">Code envoyé à {{ pending }}</label><input class="input code" id="mc" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></div>
@@ -11,6 +14,7 @@
   {% if mode == 'both' and user.phone %}<form method="post" action="/moi/sms"><button class="btn" data-variant="link">Finalement, garder les SMS</button></form>{% endif %}
 {% elif by_mail %}{% if mode == 'both' and user.phone %}<form method="post" action="/moi/sms"><button class="btn" data-variant="outline">Revenir aux SMS</button></form>{% endif %}
 <details><summary class="btn" data-variant="outline">Changer d'adresse</summary><div class="more">{% set relabel = true %}{% include "_email_form.html" %}</div></details>
+{% elif silent %}{% set relabel = true %}{% include "_email_form.html" %}
 {% else %}<p>Choisir l'e-mail permet de réduire les coûts d'envoi. Mais le SMS reste possible.</p>{% include "_email_form.html" %}{% endif %}
 </section></article>{% endif %}
 <article class="card"><header><h2>Mes données</h2><p><a class="link" href="/confidentialite">Ce que le site garde, et pourquoi</a></p></header><section class="stack">
