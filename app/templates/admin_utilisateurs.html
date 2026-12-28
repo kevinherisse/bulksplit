@@ -3,6 +3,7 @@
   <div class="field"><label for="un{{ n }}">Prénom</label><input class="input" id="un{{ n }}" name="name" value="{{ u.name if u }}" required></div>
   <div class="field"><label for="up{{ n }}">Téléphone</label><input class="input" id="up{{ n }}" name="phone" type="tel" value="{{ u.phone if u }}" placeholder="06 12 34 56 78" required></div>
   {% if not u or u.id != user.id %}<label class="check"><input class="input" type="checkbox" name="is_admin" value="1" {% if u and u.is_admin %}checked{% endif %}> Peut gérer le site</label>{% endif %}
+  {% if not u %}<label class="check"><input class="input" type="checkbox" name="welcome" value="1" {% if welcome %}checked{% endif %}> Envoyer le SMS de bienvenue</label>{% endif %}
   <button class="btn" data-variant="outline">{{ 'Enregistrer' if u else 'Autoriser ce numéro' }}</button></form>{% endmacro %}
 {% block panel %}
 <div class="intro"><h1>Utilisateurs</h1><p>Seules ces personnes peuvent se connecter.</p></div>

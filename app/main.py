@@ -1,3 +1,4 @@
+import asyncio
 import re
 from contextlib import asynccontextmanager
 from datetime import date
@@ -9,7 +10,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse,
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import auth, config, core, db, look, sms, texts
+from . import auth, config, core, db, jobs, look, sms, texts
 from .core import Refus
 
 HERE = Path(__file__).parent
@@ -24,7 +25,14 @@ async def lifespan(_: FastAPI):
             con.execute("INSERT INTO users(name,phone,is_admin) VALUES(?,?,1)"
                         " ON CONFLICT(phone) DO UPDATE SET is_admin=1, active=1",
                         (config.ADMIN_NAME, core.normalize_phone(config.ADMIN_PHONE)))
+
+    async def every_minute():
+        while True:
+            await asyncio.sleep(60)
+            await asyncio.to_thread(jobs.tick)
+    task = asyncio.create_task(every_minute())
     yield
+    task.cancel()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -240,6 +248,11 @@ def render_admin(request, user, tab="campagne", error="", done="", status=200, *
     with db.read() as con:
         data = core.board(con, user["id"])
         users = con.execute("SELECT * FROM users WHERE active=1 ORDER BY name").fetchall()
+        c = data["c"]
+        extra["notified"] = bool(c and con.execute(
+            "SELECT 1 FROM notices WHERE campaign_id=? AND key=?", (c["id"], c["phase"])).fetchone())
+        extra["auto_soon"] = jobs.auto_notice(con, c)
+        extra["welcome"] = jobs.is_auto(con, "bienvenue")
     return page(request, f"admin_{tab}.html", status, user=user, users=users, tab=tab, TABS=TABS,
                 error=error, done=done, **data, **extra)
 
@@ -358,9 +371,13 @@ def a_product_action(request: Request, pid: int, action: str, user=Depends(admin
 
 
 @app.post("/admin/paiement")
-def a_payment(request: Request, cid: int = Form(...), uid: int = Form(...), method: str = Form(""),
-              user=Depends(admin)):
-    return act(request, user, "campagne", core.set_payment, cid, uid, method)
+def a_payment(request: Request, tasks: BackgroundTasks, cid: int = Form(...), uid: int = Form(...),
+              method: str = Form(""), user=Depends(admin)):
+    r = act(request, user, "campagne", core.set_payment, cid, uid, method)
+    if r.status_code == 303 and method:
+        tasks.add_task(jobs.deliver, jobs.receipt(cid, uid))
+        r.background = tasks
+    return r
 
 
 def save_user(name: str, phone: str, is_admin: bool = False) -> None:
@@ -406,11 +423,15 @@ def remove_user(uid: int, by: int) -> None:
 
 
 @app.post("/admin/utilisateur")
-def a_user(request: Request, uid: int = Form(0), name: str = Form(""), phone: str = Form(""),
-           is_admin: str = Form(""), user=Depends(admin)):
+def a_user(request: Request, tasks: BackgroundTasks, uid: int = Form(0), name: str = Form(""),
+           phone: str = Form(""), is_admin: str = Form(""), welcome: str = Form(""), user=Depends(admin)):
     if uid:
         return act(request, user, "utilisateurs", edit_user, uid, name, phone, bool(is_admin), user["id"])
-    return act(request, user, "utilisateurs", save_user, name, phone, bool(is_admin))
+    r = act(request, user, "utilisateurs", save_user, name, phone, bool(is_admin))
+    if r.status_code == 303 and welcome:
+        tasks.add_task(sms.send, core.normalize_phone(phone), texts.build("bienvenue", name.strip()))
+        r.background = tasks
+    return r
 
 
 @app.post("/admin/utilisateur/{uid}/retirer")
@@ -420,13 +441,16 @@ def a_user_remove(request: Request, uid: int, user=Depends(admin)):
 
 def render_sms(request, user, draft=("", ""), **kw):
     messages = []
+    with db.read() as con:
+        off = {r["key"] for r in con.execute("SELECT key FROM sms_off")}
     for key, title in texts.TITLES.items():
         text, preview = texts.current(key), texts.sample(key, user["name"])
         allowed = [(v, h) for v, h in texts.VARS.items()
                    if v in texts.ALLOWED[key] and (v != "lien" or texts.links_allowed())]
         messages.append({"key": key, "title": title, "text": draft[1] if draft[0] == key else text, "preview": preview, "vars": allowed,
-                         "parts": texts.parts(preview), "custom": text != texts.default(key)})
-    return render_admin(request, user, "sms", messages=messages, links=texts.links_allowed(), **kw)
+                         "parts": sms.parts(preview), "when": texts.WHEN[key], "auto": key not in off, "custom": text != texts.default(key)})
+    return render_admin(request, user, "sms", messages=messages, links=texts.links_allowed(),
+                        spent=sms.spent(), **kw)
 
 
 @app.get("/admin/sms", response_class=HTMLResponse)
@@ -436,9 +460,13 @@ def admin_sms(request: Request, user=Depends(admin)):
 
 @app.post("/admin/sms")
 def a_sms(request: Request, tasks: BackgroundTasks, key: str = Form(...), text: str = Form(""),
-          action: str = Form(""), user=Depends(admin)):
+          action: str = Form(""), auto: str = Form(""), user=Depends(admin)):
     try:
         texts.save(key, "" if action == "reset" else text)
+        with db.write() as con:
+            con.execute("DELETE FROM sms_off WHERE key=?", (key,))
+            if not auto and key != "code":
+                con.execute("INSERT INTO sms_off VALUES(?)", (key,))
     except Refus as e:
         return render_sms(request, user, error=str(e), status=409, draft=(key, text))
     if action == "test":
@@ -449,24 +477,11 @@ def a_sms(request: Request, tasks: BackgroundTasks, key: str = Form(...), text: 
 
 @app.post("/admin/prevenir")
 def a_notify(request: Request, tasks: BackgroundTasks, cid: int = Form(...), user=Depends(admin)):
-    with db.write() as con:
-        c = core.current(con)
-        if not c or c["id"] != cid or c["notified_phase"] == c["phase"]:
-            targets = []
-        else:
-            con.execute("UPDATE campaigns SET notified_phase=phase WHERE id=?", (cid,))
-            # Au début on invite tout le monde, ensuite seulement les participants.
-            ids = {s["id"]: s["total"] for s in core.shares(con, cid)}
-            targets = [u for u in con.execute("SELECT * FROM users WHERE active=1").fetchall()
-                       if c["phase"] in ("ouverte", "ajustement") or u["id"] in ids]
-    if not targets:
+    messages = jobs.phase_messages(cid)
+    if not messages:
         return render_admin(request, user, error="Le groupe est déjà prévenu pour cette étape.", status=409)
-    for u in targets:
-        due = ids.get(u["id"])
-        msg = texts.build(c["phase"], u["name"], date=jour(core.window(c)[1]), retrait=jour(c["pickup"]),
-                          montant=euros(due) if due else "")
-        tasks.add_task(sms.send, u["phone"], msg)
-    return render_admin(request, user, done=f"{len(targets)} SMS en cours d'envoi.")
+    tasks.add_task(jobs.deliver, messages)
+    return render_admin(request, user, done=f"{len(messages)} SMS en cours d'envoi.")
 
 
 @app.get("/sante", response_class=PlainTextResponse)

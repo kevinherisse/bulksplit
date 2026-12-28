@@ -14,13 +14,26 @@ log = logging.getLogger("uvicorn.error")
 API = "https://eu.api.ovh.com/1.0"
 
 
-def _budget_ok() -> bool:
+def parts(message: str) -> int:
+    size = sum(2 if c in "[]{}\\~^|€" else 1 for c in message)
+    return 1 if size <= 160 else -(-size // 153)
+
+
+def spent(days: int = 30) -> int:
+    """SMS réellement facturés sur la période."""
+    with db.read() as con:
+        return con.execute("SELECT COALESCE(SUM(parts),0) FROM sms_log WHERE is_real=1 AND created_at>?",
+                           (time.time() - days * 86400,)).fetchone()[0]
+
+
+def _budget_ok(size: int, reserve: int) -> bool:
     now = time.time()
     with db.write() as con:
-        n = con.execute("SELECT COUNT(*) FROM sms_log WHERE created_at>?", (now - 86400,)).fetchone()[0]
-        if n >= config.SMS_DAILY_LIMIT:
+        n = con.execute("SELECT COALESCE(SUM(parts),0) FROM sms_log WHERE created_at>?", (now - 86400,)).fetchone()[0]
+        if n + size > config.SMS_DAILY_LIMIT - reserve:
             return False
-        con.execute("INSERT INTO sms_log(created_at) VALUES(?)", (now,))
+        con.execute("INSERT INTO sms_log(created_at,parts,is_real) VALUES(?,?,?)",
+                    (now, size, int(config.SMS_MODE == "ovh")))
     return True
 
 
@@ -48,8 +61,8 @@ def payload(phone: str, message: str) -> dict:
     return data
 
 
-def send(phone: str, message: str) -> bool:
-    if not _budget_ok():
+def send(phone: str, message: str, reserve: int = 0) -> bool:
+    if not _budget_ok(parts(plain(message)), reserve):
         log.error("Plafond quotidien de SMS atteint, envoi annulé.")
         return False
     if config.SMS_MODE != "ovh":

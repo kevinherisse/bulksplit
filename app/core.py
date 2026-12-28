@@ -316,7 +316,8 @@ def new_campaign(name: str, dates: dict | None = None, shipping: tuple[int, str]
             raise Refus("Termine d'abord la campagne en cours.")
         new = con.execute(f"INSERT INTO campaigns(name,{','.join(DATES)}) VALUES(?,?,?,?,?,?,?,?)",
                           fields).lastrowid
-        con.execute("UPDATE campaigns SET shipping=?, ship_mode=? WHERE id=?", (*shipping, new))
+        con.execute("UPDATE campaigns SET shipping=?, ship_mode=?, phase_at=? WHERE id=?",
+                    (*shipping, time.time(), new))
         if c:
             for p in con.execute("SELECT * FROM products WHERE campaign_id=? ORDER BY id",
                                  (c["id"],)).fetchall():
@@ -389,7 +390,7 @@ def move_phase(cid: int, frm: str, step: int, force: bool = False) -> None:
         for p, t in products:
             lock = to != "ouverte" and _is_full(con, p["id"], t)
             con.execute("UPDATE products SET locked=?, lock_user=NULL WHERE id=?", (int(lock), p["id"]))
-        con.execute("UPDATE campaigns SET phase=? WHERE id=?", (to, cid))
+        con.execute("UPDATE campaigns SET phase=?, phase_at=? WHERE id=?", (to, time.time(), cid))
 
 
 def split_cents(total: int, qtys: list[int]) -> list[int]:

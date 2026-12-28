@@ -15,7 +15,14 @@ CREATE TABLE IF NOT EXISTS sessions(
   token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
   expires_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS sms_texts(key TEXT PRIMARY KEY, text TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS sms_log(id INTEGER PRIMARY KEY, created_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS sms_log(
+  id INTEGER PRIMARY KEY, created_at REAL NOT NULL, parts INTEGER NOT NULL DEFAULT 1,
+  is_real INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS sms_off(key TEXT PRIMARY KEY);
+-- Un SMS déjà parti ne repart pas. user_id = 0 : envoi à tout le groupe.
+CREATE TABLE IF NOT EXISTS notices(
+  campaign_id INTEGER NOT NULL, key TEXT NOT NULL, user_id INTEGER NOT NULL DEFAULT 0,
+  sent_at REAL NOT NULL, PRIMARY KEY(campaign_id, key, user_id));
 CREATE TABLE IF NOT EXISTS campaigns(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, order_start TEXT NOT NULL DEFAULT '',
   order_end TEXT NOT NULL DEFAULT '',
@@ -28,7 +35,7 @@ CREATE TABLE IF NOT EXISTS campaigns(
   ship_mode TEXT NOT NULL DEFAULT 'egal' CHECK(ship_mode IN ('egal','montant')),
   phase TEXT NOT NULL DEFAULT 'ouverte'
     CHECK(phase IN ('ouverte','ajustement','paiement','commandee')),
-  notified_phase TEXT NOT NULL DEFAULT '');
+  phase_at REAL NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS products(
   id INTEGER PRIMARY KEY, campaign_id INTEGER NOT NULL REFERENCES campaigns(id),
   name TEXT NOT NULL, unit TEXT NOT NULL DEFAULT 'kg',

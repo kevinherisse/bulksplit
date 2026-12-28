@@ -1,12 +1,13 @@
 import io
 import re
+from datetime import datetime
 import threading
 
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import auth, config, core, db, look, main, sms, texts
+from app import auth, config, core, db, jobs, look, main, sms, texts
 
 
 @pytest.fixture
@@ -133,7 +134,7 @@ def code_of(phone):
 
 def test_login_flow_and_admin_guard(base, monkeypatch):
     sent = []
-    monkeypatch.setattr(sms, "send", lambda p, m: sent.append((p, m)))
+    monkeypatch.setattr(sms, "send", lambda p, m, reserve=0: sent.append((p, m)))
     with TestClient(main.app) as web:
         assert "Connexion" in web.get("/").text
         a = web.post("/connexion", data={"phone": "0699999999"})
@@ -184,7 +185,7 @@ def test_sms_payload_and_daily_limit(base, monkeypatch):
 
 def test_admin_pages_every_phase(base, monkeypatch):
     sent = []
-    monkeypatch.setattr(sms, "send", lambda p, m: sent.append(m))
+    monkeypatch.setattr(sms, "send", lambda p, m, reserve=0: sent.append(m))
     with TestClient(main.app) as web:
         web.cookies.set(main.COOKIE, auth.check_code("+33600000000", code_of("+33600000000")))
         web.post("/admin/produit", data={"cid": 1, "name": "Citrons", "size": 2, "price": "6,20"})
@@ -311,7 +312,7 @@ def test_participants_do_not_see_each_other(base):
 
 def test_site_name_follows_campaign(base, monkeypatch):
     sent = []
-    monkeypatch.setattr(sms, "send", lambda p, m: sent.append(sms.plain(m)))
+    monkeypatch.setattr(sms, "send", lambda p, m, reserve=0: sent.append(sms.plain(m)))
     core.edit_campaign(1, "Fruits de fête", {})
     with TestClient(main.app) as web:
         html = web.get("/connexion").text
@@ -505,7 +506,7 @@ def test_sms_texts(base, monkeypatch):
 
 def test_sms_admin_page(base, monkeypatch):
     sent = []
-    monkeypatch.setattr(sms, "send", lambda p, m: sent.append((p, m)))
+    monkeypatch.setattr(sms, "send", lambda p, m, reserve=0: sent.append((p, m)))
     with TestClient(main.app) as web:
         web.cookies.set(main.COOKIE, auth.check_code("+33600000000", code_of("+33600000000")))
         web.post("/admin/sms", data={"key": "ouverte", "text": "Hello {prenom} !"})
@@ -516,3 +517,67 @@ def test_sms_admin_page(base, monkeypatch):
         assert r.status_code == 409 and "sans rien" in r.text        # le brouillon n'est pas perdu
         web.post("/admin/prevenir", data={"cid": 1})
         assert "Hello Ami1 !" in [m for _, m in sent]
+
+
+def test_automatic_journey(base, monkeypatch):
+    sent, clock = [], {"t": 0.0}
+    monkeypatch.setattr(sms, "send", lambda p, m, reserve=0: sent.append((p[-3:], m)))
+    monkeypatch.setattr(core.time, "time", lambda: clock["t"])
+
+    def at(day, hour, minute=0):
+        clock["t"] = datetime(2027, 1, day, hour, minute, tzinfo=jobs.PARIS).timestamp()
+        sent.clear()
+        jobs.tick()
+        jobs.tick()                                        # jamais deux fois
+        return len(sent)
+
+    monkeypatch.setattr(core, "today", lambda: jobs.now().date().isoformat())
+    clock["t"] = datetime(2027, 1, 1, 12, tzinfo=jobs.PARIS).timestamp()
+    with db.write() as con:
+        con.execute("UPDATE campaigns SET phase_at=?", (clock["t"],))
+    core.edit_campaign(1, "T", {"order_start": "2027-01-03"})
+    assert at(2, 12) == 0 and at(3, 7) == 0 and at(3, 9, 1) == 30
+    take(1, 8)
+    take(2, 1)
+    core.move_phase(1, "ouverte", 1)
+    assert at(3, 9, 5) == 0 and at(3, 9, 12) == 30         # 10 min de marge
+    core.move_phase(1, "ajustement", -1)
+    core.move_phase(1, "ouverte", 1)
+    assert at(3, 10) == 0                                  # retour en arrière : pas de doublon
+    core.move_phase(1, "ajustement", 1)
+    assert at(3, 11) == 2 and "22,22 euros" in sent[0][1]
+    core.announce(2, 1, True)
+    assert at(3, 19) == 0 and at(4, 8) == 0
+    assert at(4, 9) == 1 and sent[0][0] == "101"           # J+1, sauf ceux qui ont annoncé
+    core.set_payment(1, 1, "cash")
+    assert len(jobs.receipt(1, 1)) == 1 and jobs.receipt(1, 1) == [] and jobs.receipt(1, 2) == []
+    core.set_payment(1, 2, "virement")
+    core.move_phase(1, "paiement", 1)
+    assert at(4, 21) == 0 and at(5, 9) == 2
+
+
+def test_welcome_and_switch_off(base, monkeypatch):
+    sent = []
+    monkeypatch.setattr(sms, "send", lambda p, m, reserve=0: sent.append(m))
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, auth.check_code("+33600000000", code_of("+33600000000")))
+        web.post("/admin/utilisateur", data={"name": "Léa", "phone": "0611223344", "welcome": "1"})
+        assert len(sent) == 1 and "Léa" in sent[0]
+        web.post("/admin/utilisateur", data={"name": "Léa", "phone": "0611223344", "welcome": "1"})
+        web.post("/admin/utilisateur", data={"name": "Max", "phone": "0611223345"})
+        assert len(sent) == 1
+        web.post("/admin/sms", data={"key": "recu", "text": texts.current("recu")})    # case décochée
+        take(1, 9)
+        core.move_phase(1, "ouverte", 1)
+        core.move_phase(1, "ajustement", 1)
+        web.post("/admin/paiement", data={"cid": 1, "uid": 1, "method": "cash"})
+        assert len(sent) == 1
+        web.post("/admin/sms", data={"key": "recu", "text": texts.current("recu"), "auto": "1"})
+        web.post("/admin/paiement", data={"cid": 1, "uid": 1, "method": "cash"})
+        assert len(sent) == 2 and "25,00 euros" in sent[1]
+
+
+def test_notices_keep_room_for_codes(base, monkeypatch):
+    monkeypatch.setattr(config, "SMS_DAILY_LIMIT", 21)
+    assert sms.send("+336", "a", reserve=20) and not sms.send("+336", "a", reserve=20)
+    assert sms.send("+336", "code")

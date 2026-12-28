@@ -1,0 +1,111 @@
+"""Envois automatiques : début d'étape et rappel du lendemain."""
+import logging
+import time
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from . import core, db, sms, texts
+
+log = logging.getLogger("uvicorn.error")
+PARIS = ZoneInfo("Europe/Paris")
+DELAY = 600            # 10 min pour corriger un changement d'étape fait par erreur
+OPEN, CLOSE = 9, 20    # aucun envoi automatique la nuit
+
+
+def now() -> datetime:
+    return datetime.fromtimestamp(time.time(), PARIS)
+
+
+def is_auto(con, key: str) -> bool:
+    return not con.execute("SELECT 1 FROM sms_off WHERE key=?", (key,)).fetchone()
+
+
+def claim(con, cid: int, key: str, uid: int = 0) -> bool:
+    """Réserve un envoi : vrai une seule fois, même si deux envois se croisent."""
+    return con.execute("INSERT OR IGNORE INTO notices VALUES(?,?,?,?)",
+                       (cid, key, uid, time.time())).rowcount == 1
+
+
+def _message(c, key: str, name: str, cents: int = 0) -> str:
+    return texts.build(key, name, date=core.fr(core.window(c)[1]), retrait=core.fr(c["pickup"]),
+                       montant=f"{cents // 100},{cents % 100:02d} euros" if cents else "")
+
+
+def phase_messages(cid: int) -> list[tuple[str, str]]:
+    """SMS de début d'étape, à tous (ou aux seuls participants après l'ajustement)."""
+    with db.write() as con:
+        c = core.current(con)
+        if not c or c["id"] != cid or not claim(con, cid, c["phase"]):
+            return []
+        due = {s["id"]: s["total"] for s in core.shares(con, cid)}
+        users = [u for u in con.execute("SELECT * FROM users WHERE active=1").fetchall()
+                 if c["phase"] in ("ouverte", "ajustement") or u["id"] in due]
+    return [(u["phone"], _message(c, c["phase"], u["name"], due.get(u["id"], 0))) for u in users]
+
+
+def receipt(cid: int, uid: int) -> list[tuple[str, str]]:
+    """Confirmation de paiement, une seule fois par personne et par campagne."""
+    with db.write() as con:
+        s = next((s for s in core.shares(con, cid) if s["id"] == uid and s["method"]), None)
+        if not s or not is_auto(con, "recu") or not claim(con, cid, "recu", uid):
+            return []
+        c = core.current(con)
+        u = con.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+    return [(u["phone"], _message(c, "recu", u["name"], s["total"]))]
+
+
+def _reminders(c) -> list[tuple[str, str]]:
+    out = []
+    with db.write() as con:
+        asked = con.execute("SELECT sent_at FROM notices WHERE campaign_id=? AND key='paiement'",
+                            (c["id"],)).fetchone()
+        if not asked or not is_auto(con, "rappel"):
+            return []
+        if now().date() < datetime.fromtimestamp(asked["sent_at"], PARIS).date() + timedelta(days=1):
+            return []
+        for s in core.shares(con, c["id"]):
+            if s["method"] or s["announced"] or not claim(con, c["id"], "rappel", s["id"]):
+                continue
+            u = con.execute("SELECT * FROM users WHERE id=?", (s["id"],)).fetchone()
+            out.append((u["phone"], u["name"], s["total"]))
+    return [(phone, _message(c, "rappel", name, cents)) for phone, name, cents in out]
+
+
+def auto_notice(con, c) -> str:
+    """'' si rien n'est prévu, 'now' si c'est l'heure, 'soon' si l'envoi est en attente."""
+    if not c or not is_auto(con, c["phase"]) or con.execute(
+            "SELECT 1 FROM notices WHERE campaign_id=? AND key=?", (c["id"], c["phase"])).fetchone():
+        return ""
+    since = datetime.fromtimestamp(c["phase_at"], PARIS)
+    if c["phase"] == "ouverte":
+        # Automatique seulement si l'ouverture a été programmée à l'avance.
+        if not c["order_start"] or since.date().isoformat() >= c["order_start"]:
+            return ""
+        if now().date().isoformat() < c["order_start"]:
+            return "soon"
+        if not con.execute("SELECT 1 FROM products WHERE campaign_id=?", (c["id"],)).fetchone():
+            return ""
+    return "now" if time.time() - c["phase_at"] >= DELAY and OPEN <= now().hour < CLOSE else "soon"
+
+
+def due_messages() -> list[tuple[str, str]]:
+    core.sync()
+    with db.read() as con:
+        c = core.current(con)
+        ready = auto_notice(con, c)
+    if not c or not OPEN <= now().hour < CLOSE:
+        return []
+    out = phase_messages(c["id"]) if ready == "now" else []
+    return out + (_reminders(c) if c["phase"] == "paiement" else [])
+
+
+def deliver(messages: list[tuple[str, str]]) -> None:
+    for phone, text in messages:
+        sms.send(phone, text, reserve=20)      # garde de quoi envoyer les codes de connexion
+
+
+def tick() -> None:
+    try:
+        deliver(due_messages())
+    except Exception:
+        log.exception("Envois automatiques interrompus, nouvel essai dans une minute.")

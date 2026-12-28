@@ -3,9 +3,15 @@ import re
 
 from . import config, core, db, sms
 
-TITLES = {"code": "Code de connexion", "ouverte": "Ouverture des commandes",
+TITLES = {"bienvenue": "Bienvenue", "code": "Code de connexion", "ouverte": "Début de campagne",
           "ajustement": "Début de l'ajustement", "paiement": "Demande d'avance",
-          "commandee": "Commande passée"}
+          "rappel": "Rappel d'avance", "recu": "Avance reçue", "commandee": "Commande passée"}
+WHEN = {"bienvenue": "Quand tu ajoutes quelqu'un", "code": "À chaque connexion",
+        "ouverte": "À la date de début des commandes, dès 9 h",
+        "ajustement": "10 minutes après le début de l'étape", "paiement": "10 minutes après le début de l'étape",
+        "rappel": "Le lendemain de la demande, à ceux qui n'ont pas payé",
+        "recu": "Quand tu coches une avance comme reçue",
+        "commandee": "10 minutes après avoir marqué la campagne comme commandée"}
 VARS = {"prenom": "prénom de la personne", "campagne": "nom de la campagne", "site": "nom du site",
         "lien": "lien vers le site", "code": "code à 6 chiffres", "date": "fin de l'étape",
         "montant": "somme à avancer", "retrait": "date de retrait", "organisateur": "ton prénom"}
@@ -14,12 +20,18 @@ ALLOWED["code"] |= {"code"}
 ALLOWED["ouverte"] |= {"date", "retrait"}
 ALLOWED["ajustement"] |= {"date", "retrait"}
 ALLOWED["paiement"] |= {"date", "montant", "retrait"}
+ALLOWED["rappel"] |= {"date", "montant", "retrait"}
+ALLOWED["recu"] |= {"montant", "retrait"}
 ALLOWED["commandee"] |= {"retrait"}
 DEFAULTS = {
+    "bienvenue": "Bonjour {prenom}, {organisateur} t'invite à ses commandes groupées de fruits ! "
+                 "Ton numéro suffit pour te connecter.",
     "code": "Bonjour {prenom}, {code} est ton code. {site}, valable 10 min.",
     "ouverte": "Bonjour {prenom}, les commandes sont ouvertes : {campagne}.[ Jusqu'au {date}.]",
     "ajustement": "Bonjour {prenom}, aide-nous à remplir les caisses : {campagne}.[ Jusqu'au {date}.]",
     "paiement": "Bonjour {prenom}, les caisses sont complètes ! Merci d'avancer {montant} à {organisateur}.",
+    "rappel": "Bonjour {prenom}, petit rappel : il manque ton avance de {montant} pour passer la commande.",
+    "recu": "Merci {prenom}, {organisateur} a bien reçu tes {montant}.[ Retrait prévu le {retrait}.]",
     "commandee": "Bonjour {prenom}, la commande est passée ![ Retrait prévu le {retrait}.]",
 }
 MAX_PARTS = 3
@@ -32,7 +44,7 @@ def links_allowed() -> bool:
 
 def default(key: str) -> str:
     text = DEFAULTS[key]
-    if links_allowed():
+    if links_allowed() and key not in ("recu", "commandee"):
         text += " Ou ouvre {lien}" if key == "code" else " {lien}"
     return text
 
@@ -66,11 +78,6 @@ def sample(key: str, name: str) -> str:
                  **({"lien": f"{config.BASE_URL}/lien/Xy7kQ2mP9sLw4RtZ"} if key == "code" else {}))
 
 
-def parts(message: str) -> int:
-    size = sum(2 if c in "[]{}\\~^|€" else 1 for c in message)
-    return 1 if size <= 160 else -(-size // 153)
-
-
 def save(key: str, text: str) -> None:
     if key not in TITLES:
         raise core.Refus("SMS inconnu.")
@@ -94,6 +101,6 @@ def save(key: str, text: str) -> None:
         con.execute("INSERT INTO sms_texts VALUES(?,?) ON CONFLICT(key) DO UPDATE SET text=excluded.text",
                     (key, text))
         # Lecture dans la même transaction impossible ailleurs : on mesure ici avec des valeurs types.
-        size = parts(fill(text, {v: "x" * 24 for v in VARS} | {"lien": config.BASE_URL + "/lien/" + "x" * 16}))
+        size = sms.parts(fill(text, {v: "x" * 24 for v in VARS} | {"lien": config.BASE_URL + "/lien/" + "x" * 16}))
         if size > MAX_PARTS:
             raise core.Refus(f"Trop long : ce texte partirait en {size} SMS par personne.")

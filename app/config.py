@@ -20,7 +20,8 @@ OVH_CONSUMER_KEY = env("OVH_CONSUMER_KEY")
 OVH_SMS_SERVICE = env("OVH_SMS_SERVICE")
 # Vide : numéro court OVH (code seul). Rempli : nom validé par OVH (code + lien).
 OVH_SENDER = env("OVH_SENDER")
-SMS_DAILY_LIMIT = int(env("SMS_DAILY_LIMIT", "60"))
+SMS_DAILY_LIMIT = int(env("SMS_DAILY_LIMIT", "150"))
+SMS_PRICE = float(env("SMS_PRICE", "0.072"))  # euros TTC par SMS, pour l'estimation affichée
 
 # Lien de paiement (Page Lydia, PayPal.me...). {montant} et {reference} sont remplacés s'ils y figurent.
 PAY_URL = env("PAY_URL")
