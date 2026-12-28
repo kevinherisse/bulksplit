@@ -323,7 +323,7 @@ def test_site_name_follows_campaign(base, monkeypatch):
     core.edit_campaign(1, "Fruits de fête", {})
     with TestClient(main.app) as web:
         html = web.get("/connexion").text
-        assert "<title>Commande «\u00a0Fruits de fête\u00a0»" in html and "bulksplit" not in html.lower().replace("basecoat", "")
+        assert "<title>Commande «\u00a0Fruits de fête\u00a0»" in html and "bulksplit" not in html.replace(config.SOURCE_URL, "").lower()
         web.post("/connexion", data={"phone": "0600000101"})
     assert 'Commande "Fruits de fete"' in sent[0] and len(sent[0]) <= 160
     assert set(sent[0]) <= sms.GSM
@@ -761,3 +761,8 @@ def test_policy_is_editable_and_applied(base):
     core.new_campaign("Suivante")
     privacy.purge()                                                        # 200 jours > 6 mois
     assert q("SELECT COUNT(*) FROM campaigns") == 1
+
+
+def test_source_link_on_public_page(base):
+    with TestClient(main.app) as web:
+        assert f'href="{config.SOURCE_URL}"' in web.get("/connexion").text

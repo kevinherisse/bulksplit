@@ -115,4 +115,8 @@ est un point de départ, pas un conseil juridique.
 
 ## Licence
 
-[GPL-3.0](LICENSE). Basecoat est sous licence MIT ([texte](app/static/basecoat-LICENSE.md)).
+[AGPL-3.0](LICENSE) : tu peux utiliser, modifier et partager ce code. Si tu mets en ligne une version
+modifiée, ses utilisateurs doivent pouvoir en obtenir le code source. Indique alors ton dépôt dans
+`SOURCE_URL` : le lien « Code source » en bas des pages y mènera.
+
+Basecoat est sous licence MIT ([texte](app/static/basecoat-LICENSE.md)).
