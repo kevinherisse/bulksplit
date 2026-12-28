@@ -4,7 +4,7 @@ import unicodedata
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from . import db
+from . import config, db
 
 PHASES = ["ouverte", "ajustement", "paiement", "commandee"]
 LABELS = {"ouverte": "Commandes", "ajustement": "Ajustement",
@@ -44,7 +44,11 @@ def current(con):
 
 
 def site_name() -> str:
-    """Nom affiché partout : celui de la campagne en cours."""
+    """Nom du site : SITE_NAME, sinon celui de la campagne en cours."""
+    return config.SITE_NAME or order_name()
+
+
+def order_name() -> str:
     with db.read() as con:
         c = current(con)
     return f"Commande «\u00a0{c['name']}\u00a0»" if c else "Commande groupée"

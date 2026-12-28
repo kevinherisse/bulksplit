@@ -3,6 +3,7 @@
 <div class="intro"><h1>Rien en cours</h1><p>La prochaine commande s'affichera ici{% if user.is_admin %}. <a href="/admin">En ouvrir une</a>{% endif %}.</p></div>
 {% else %}
 <div class="intro">
+  {% if config.SITE_NAME %}<h1>{{ order_name }}</h1>{% endif %}
   {% include "_steps.html" %}
   <p>{% if c.phase == 'ouverte' %}Indique ce que tu aimerais. On remplira les caisses ensemble à l'étape suivante.
   {% elif c.phase == 'ajustement' %}Ajoute ou retire pour remplir chaque caisse. Dès qu'elle est pleine, elle se verrouille.

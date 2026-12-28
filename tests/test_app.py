@@ -13,6 +13,7 @@ def base(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "ADMIN_PHONE", "0600000000")
     monkeypatch.setattr(config, "SMS_MODE", "console")
     monkeypatch.setattr(config, "OVH_SENDER", "")
+    monkeypatch.setattr(config, "SITE_NAME", "")
     db.init()
     for i in range(1, 31):
         main.save_user(f"Ami{i}", f"06000001{i:02d}")
@@ -315,3 +316,16 @@ def test_site_name_follows_campaign(base, monkeypatch):
         web.post("/connexion", data={"phone": "0600000101"})
     assert 'Commande "Fruits de fete"' in sent[0] and len(sent[0]) <= 160
     assert set(sent[0]) <= sms.GSM
+
+
+def test_site_name_from_environment(base, monkeypatch):
+    monkeypatch.setattr(config, "SITE_NAME", "Les fruits du quartier")
+    msg = auth.create_login("+33600000101")
+    assert "Les fruits du quartier" in msg
+    code = re.search(r"\b\d{6}\b", msg).group()
+    with TestClient(main.app) as web:
+        assert "<title>Les fruits du quartier</title>" in web.get("/connexion").text
+        web.cookies.set(main.COOKIE, auth.check_code("+33600000101", code))
+        html = web.get("/").text
+        assert "<title>Les fruits du quartier</title>" in html
+        assert "<h1>Commande «\u00a0Test\u00a0»</h1>" in html

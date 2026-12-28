@@ -88,7 +88,7 @@ def admin(user=Depends(me)):
 
 
 def page(request, name, status=200, **ctx):
-    return tpl.TemplateResponse(request, name, {"site_name": core.site_name(), **ctx}, status_code=status)
+    return tpl.TemplateResponse(request, name, {"site_name": core.site_name(), "order_name": core.order_name(), **ctx}, status_code=status)
 
 
 def signed_in(token: str):

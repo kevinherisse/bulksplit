@@ -8,6 +8,8 @@ def env(name: str, default: str = "") -> str:
 
 DB_PATH = env("DB_PATH", "bulksplit.db")
 BASE_URL = env("BASE_URL", "http://localhost:8000").rstrip("/")
+# Vide : le site porte le nom de la campagne en cours.
+SITE_NAME = env("SITE_NAME")[:40]
 ADMIN_NAME = env("ADMIN_NAME", "Admin")
 ADMIN_PHONE = env("ADMIN_PHONE")
 

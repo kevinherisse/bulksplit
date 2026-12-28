@@ -33,6 +33,12 @@ docker compose up -d --build
 
 Caddy obtient le certificat HTTPS. Les données sont dans le volume `data`.
 
+## Nom du site
+
+`SITE_NAME=Les fruits du quartier` dans `.env` donne un nom fixe au site (40 caractères maximum) ;
+la campagne en cours devient alors le titre de la page. Sans cette variable, le site s'appelle
+« Commande "nom de la campagne" ». Relance `docker compose up -d` après un changement.
+
 ## SMS OVHcloud
 
 Crée une clé sur https://eu.api.ovh.com/createToken/ avec deux droits seulement :

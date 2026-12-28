@@ -13,6 +13,6 @@
 <article class="card"><header><h2>Ajouter quelqu'un</h2></header><section>{{ user_form(none) }}</section></article>
 <article class="card"><header><h2>Lien à partager</h2><p>Le même pour tout le monde. Seuls les numéros autorisés pourront entrer.</p></header><section class="stack">
   <strong class="url">{{ config.BASE_URL }}</strong>
-  <button class="btn" data-variant="outline" data-share="Salut ! {{ site_name }}, c'est ici : {{ config.BASE_URL }} (entre ton numéro, tu recevras un code par SMS)">Partager l'invitation</button>
+  <button class="btn" data-variant="outline" data-share="Salut ! {{ order_name }}, c'est ici : {{ config.BASE_URL }} (entre ton numéro, tu recevras un code par SMS)">Partager l'invitation</button>
 </section></article>
 {% endblock %}
