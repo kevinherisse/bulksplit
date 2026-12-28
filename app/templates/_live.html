@@ -9,14 +9,14 @@
   {% elif c.phase == 'ajustement' %}Ajoute ou retire pour remplir chaque caisse. Dès qu'elle est pleine, elle se verrouille.
   {% elif c.phase == 'paiement' %}Les caisses sont bouclées. Paie ta part par virement ou en espèces.
   {% else %}La commande est passée. Voici ce qui t'attend.{% endif %}
-  {% if end_date(c)|jour %}<strong>Jusqu'au {{ end_date(c)|jour }}.</strong>{% endif %}{% if c.pickup|jour %} Retrait prévu le {{ c.pickup|jour }}.{% endif %}</p>
+  {% set closed = closed_reason(c) %}{% if closed and c.phase in ('ouverte','ajustement') %}<strong>{{ closed }}</strong>{% elif window(c)[1] %}<strong>Jusqu'au {{ window(c)[1]|jour }}.</strong>{% endif %}{% if c.pickup|jour %} Retrait prévu le {{ c.pickup|jour }}.{% endif %}</p>
 </div>
 
 {% if c.phase in ('ouverte','ajustement') %}
 <div class="products">
 {% for p in products %}
   <article class="card product {% if p.locked %}locked{% endif %}" data-size="sm">
-    <header><h2>{{ p.name }}</h2><p>Caisse de {{ p.crate_size }} {{ p.unit }}, {{ p.crate_price|euros }}</p></header>
+    <header><h2>{{ p.name }}</h2><p>{{ 'Caisses' if p.formats|length > 1 else 'Caisse' }} : {% for k, v in p.formats %}{{ k }} {{ p.unit }} à {{ v|euros }}{{ ', ' if not loop.last }}{% endfor %}</p></header>
     <section>
       {% if p.target <= 60 %}
       <div class="crate" role="img" aria-label="{{ p.total }} sur {{ p.target }} {{ p.unit }}, dont {{ p.mine }} pour toi">
@@ -24,14 +24,15 @@
       </div>
       {% else %}<progress max="{{ p.target }}" value="{{ p.total }}">{{ p.total }}</progress>{% endif %}
       <p class="count"><strong>{{ p.total }}/{{ p.target }} {{ p.unit }}</strong>
-        {% if p.locked %}<span class="badge ok">{{ p.crates }} caisse{{ 's' if p.crates > 1 }} complète{{ 's' if p.crates > 1 }}</span>
-        {% elif p.total and p.missing == 0 %}<span class="badge" data-variant="secondary">compte rond</span>
-        {% elif c.phase == 'ajustement' and p.total %}<span>il manque {{ p.missing }} {{ p.unit }}{% if p.total > p.crate_size %}, ou {{ p.rest }} de trop{% endif %}</span>{% endif %}</p>
+        {% if p.locked %}<span class="badge ok">complet</span>
+        {% elif p.total and p.ok %}<span class="badge" data-variant="secondary">compte rond</span>
+        {% elif c.phase == 'ajustement' and p.total %}<span>il manque {{ p.missing }} {{ p.unit }}{% if p.excess < p.total %}, ou {{ p.excess }} de trop{% endif %}</span>{% endif %}</p>
+      {% if p.total and p.ok %}<p class="people">{% for k, n in p.crates %}{{ n }} × {{ k }} {{ p.unit }}{{ ' + ' if not loop.last }}{% endfor %} = {{ p.cost|euros }}{% if not p.locked and c.phase == 'ajustement' %}. Vous pouvez encore ajuster.{% endif %}</p>{% endif %}
       {% if p.people %}<p class="people">{% for x in p.people %}{{ x.name }} {{ x.qty }}{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
     </section>
     <footer>
       <span>Ta part</span>
-      {% if p.locked %}<strong class="qty">{{ p.mine }} {{ p.unit }}</strong>
+      {% if p.locked or closed %}<strong class="qty">{{ p.mine }} {{ p.unit }}</strong>
       {% else %}
       <form method="post" action="/ajuster" class="stepper"><input type="hidden" name="product" value="{{ p.id }}">
         <button class="btn" data-variant="outline" name="delta" value="-1" aria-label="Retirer 1 {{ p.unit }} de {{ p.name }}" {% if not p.mine %}disabled{% endif %}>−</button>

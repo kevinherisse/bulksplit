@@ -1,0 +1,38 @@
+{% extends "admin.html" %}
+{% macro campaign_form(c, label) %}<form method="post" action="/admin/commande" class="stack">
+  {% if c %}<input type="hidden" name="cid" value="{{ c.id }}">{% endif %}
+  <div class="field"><label for="cn">Nom</label><input class="input" id="cn" name="name" value="{{ c.name if c }}" placeholder="Agrumes de février" required></div>
+  {% for p, w in WINDOWS.items() %}<fieldset class="phase"><legend>{{ LABELS[p] }}</legend>
+    {% for k in w %}<div class="field"><label for="{{ k }}">{{ 'Début' if loop.first else 'Fin' }}</label><input class="input" type="date" id="{{ k }}" name="{{ k }}" value="{{ c[k] if c }}"></div>{% endfor %}</fieldset>{% endfor %}
+  <div class="field"><label for="pickup">Retrait des fruits</label><input class="input" type="date" id="pickup" name="pickup" value="{{ c.pickup if c }}"></div>
+  <button class="btn" {% if c %}data-variant="outline"{% endif %}>{{ label }}</button></form>{% endmacro %}
+{% block panel %}
+{% if c %}<div class="intro"><h1>{{ c.name }}</h1>{% include "_steps.html" %}
+  {% if closed_reason(c) %}<p><strong>{{ LABELS[c.phase] }} : {{ closed_reason(c)|lower }}</strong></p>{% endif %}</div>
+<article class="card"><header><h2>Étape</h2></header><section class="stack">
+  {% if c.phase != 'commandee' %}
+  {% set next = {'ouverte':"Passer à l'ajustement",'ajustement':'Ouvrir les paiements','paiement':'Marquer comme commandée'}[c.phase] %}
+  <form method="post" action="/admin/phase" class="stack">
+    <input type="hidden" name="cid" value="{{ c.id }}"><input type="hidden" name="frm" value="{{ c.phase }}">
+    {% if c.phase == 'paiement' %}<label class="check"><input class="input" type="checkbox" name="force" value="1"> Même s'il manque des paiements</label>{% endif %}
+    <button class="btn" name="step" value="1">{{ next }}</button>
+    {% if c.phase != 'ouverte' %}<button class="btn" data-variant="outline" name="step" value="-1">Revenir à l'étape précédente</button>{% endif %}
+  </form>{% endif %}
+  {% if c.notified_phase != c.phase %}<form method="post" action="/admin/prevenir" class="stack"><input type="hidden" name="cid" value="{{ c.id }}">
+    <button class="btn" data-variant="secondary">Prévenir par SMS</button></form>{% else %}<p class="muted">Groupe prévenu par SMS pour cette étape.</p>{% endif %}
+</section></article>
+{% if c.phase != 'commandee' %}<article class="card"><header><h2>Nom et dates</h2><p>L'ajustement et le paiement s'ouvrent seuls à leur date de début. Le paiement attend que toutes les caisses soient pleines.</p></header><section>{{ campaign_form(c, 'Enregistrer') }}</section></article>{% endif %}
+{% if c.phase in ('paiement','commandee') %}<article class="card"><header><h2>Caisses à commander</h2></header><section><ul class="lines">
+  {% for p in products if p.total %}<li><span><strong>{{ p.name }}</strong><br><small>{% for k, n in p.crates %}{{ n }} × {{ k }} {{ p.unit }}{{ " + " if not loop.last }}{% endfor %}</small></span><span>{{ p.cost|euros }}</span></li>{% endfor %}
+  <li class="sum"><span>Total</span><span>{{ shares|sum(attribute='total')|euros }}</span></li></ul></section></article>{% endif %}
+{% if shares %}<article class="card"><header><h2>{{ 'Paiements' if c.phase in ('paiement','commandee') else 'Participants' }}</h2>
+  {% if c.phase in ('paiement','commandee') %}<p>{{ shares|selectattr('method')|sum(attribute='total')|euros }} reçus sur {{ shares|sum(attribute='total')|euros }}</p>{% endif %}</header><section>
+  <ul class="lines people-list">{% for s in shares %}<li>
+    <span><strong>{{ s.name }}</strong>, {{ s.total|euros }}<br><small>{% for l in s.lines %}{{ l.name }} {{ l.qty }} {{ l.unit }}{{ ', ' if not loop.last }}{% endfor %}{% if c.phase in ('paiement','commandee') %}<br>Réf. {{ s.reference }}{% endif %}</small></span>
+    {% if c.phase in ('paiement','commandee') %}<form method="post" action="/admin/paiement" class="acts"><input type="hidden" name="cid" value="{{ c.id }}"><input type="hidden" name="uid" value="{{ s.id }}">
+      {% if s.method %}<span class="badge ok">{{ 'Espèces' if s.method == 'cash' else 'Virement' }}</span><button class="btn" data-variant="ghost" data-size="sm" name="method" value="">Annuler</button>
+      {% else %}<button class="btn" data-variant="outline" data-size="sm" name="method" value="virement">Virement reçu</button><button class="btn" data-variant="outline" data-size="sm" name="method" value="cash">Espèces</button>{% endif %}</form>{% endif %}
+  </li>{% endfor %}</ul></section></article>{% endif %}
+{% else %}<div class="intro"><h1>Première campagne</h1></div>{% endif %}
+{% if not c or c.phase == 'commandee' %}<article class="card"><header><h2>Nouvelle campagne</h2>{% if c %}<p>Les produits et les prix de la précédente seront repris.</p>{% endif %}</header><section>{{ campaign_form(none, 'Créer la campagne') }}</section></article>{% endif %}
+{% endblock %}

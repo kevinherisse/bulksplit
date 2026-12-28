@@ -16,8 +16,8 @@ def base(tmp_path, monkeypatch):
     db.init()
     for i in range(1, 31):
         main.save_user(f"Ami{i}", f"06000001{i:02d}")
-    core.new_campaign("Test", "")
-    core.add_product(1, "Oranges", "kg", 9, 2500)
+    core.new_campaign("Test")
+    core.add_product(1, "Oranges", "kg", {9: 2500})
 
 
 def q(sql, *a):
@@ -104,7 +104,8 @@ def test_phase_rules(base):
         core.move_phase(1, "paiement", -1)
     core.set_payment(1, 2, "virement")
     core.move_phase(1, "paiement", 1)
-    core.new_campaign("Suivante", "")
+    core.new_campaign("Suivante")
+    assert q("SELECT COUNT(*) FROM products p JOIN formats f ON f.product_id=p.id WHERE campaign_id=2 AND price=2500") == 1
 
 
 def test_split_is_exact():
@@ -138,7 +139,7 @@ def test_login_flow_and_admin_guard(base, monkeypatch):
         assert "http" not in sent[0][1]                    # numéro court : pas de lien
         r = web.post("/connexion/code", data={"phone": "+33600000101", "code": code})
         assert "Oranges" in r.text
-        assert "Numéros autorisés" not in web.get("/admin").text
+        assert not any("Administration" in web.get(t).text for t in main.TABS.values())
         assert web.post("/ajuster", data={"product": 1, "delta": 1}).status_code == 200
         assert web.post("/ajuster", data={"product": 1, "delta": 5}).status_code == 409
         assert web.post("/ajuster", data={"product": 1, "delta": 1},
@@ -188,7 +189,9 @@ def test_admin_pages_every_phase(base, monkeypatch):
             r = web.post("/admin/phase", data={"cid": 1, "frm": frm, "step": 1, "force": "1"})
             assert r.status_code == 200, r.text
             assert web.get("/").status_code == 200
-        assert "Nouvelle commande" in r.text
+        assert "Nouvelle campagne" in r.text
+        for tab in main.TABS.values():
+            assert web.get(tab).status_code == 200
         web.post("/admin/prevenir", data={"cid": 1})
         assert len(sent) == 1
         assert web.post("/admin/prevenir", data={"cid": 1}).status_code == 409
@@ -196,19 +199,94 @@ def test_admin_pages_every_phase(base, monkeypatch):
 
 
 def test_edit_campaign_and_products(base):
-    core.edit_campaign(1, "Février", "2027-02-01", "2027-02-05", "2027-02-12")
-    with pytest.raises(core.Refus, match="suivre"):
-        core.edit_campaign(1, "Février", "2027-02-10", "2027-02-05", "")
-    with pytest.raises(core.Refus, match="valide"):
-        core.edit_campaign(1, "Février", "demain", "", "")
-    core.edit_product(1, "Oranges", "kg", 10, 2600)
+    core.edit_campaign(1, "Février", {"order_end": "2099-02-01", "adjust_start": "2099-02-02"})
+    for bad in ({"order_end": "2027-02-10", "adjust_start": "2027-02-10"},
+                {"order_start": "2027-02-10", "order_end": "2027-02-05"}, {"pickup": "demain"},
+                {"pay_start": "2027-02-10", "pickup": "2027-02-01"}):
+        with pytest.raises(core.Refus):
+            core.edit_campaign(1, "Février", bad)
+    core.edit_product(1, "Oranges", "kg", {10: 2600})
     take(1, 10)
     core.move_phase(1, "ouverte", 1)
-    core.edit_product(1, "Oranges", "kg", 10, 2700)
-    with pytest.raises(core.Refus, match="taille"):
-        core.edit_product(1, "Oranges", "kg", 9, 2700)
+    core.edit_product(1, "Oranges", "kg", {10: 2700})
+    with pytest.raises(core.Refus, match="tailles"):
+        core.edit_product(1, "Oranges", "kg", {9: 2700})
     core.move_phase(1, "ajustement", 1)
     with pytest.raises(core.Refus, match="prix"):
-        core.edit_product(1, "Oranges", "kg", 10, 1)
+        core.edit_product(1, "Oranges", "kg", {10: 1})
     with db.read() as con:
         assert core.shares(con, 1)[0]["total"] == 2700
+
+
+def test_dates_drive_the_phases(base, monkeypatch):
+    now = {"d": "2027-01-01"}
+    monkeypatch.setattr(core, "today", lambda: now["d"])
+    core.edit_campaign(1, "Janvier", {
+        "order_start": "2027-01-02", "order_end": "2027-01-05", "adjust_start": "2027-01-06",
+        "adjust_end": "2027-01-08", "pay_start": "2027-01-10", "pay_end": "2027-01-12"})
+
+    def phase_on(day):
+        now["d"] = day
+        core.sync()
+        return q("SELECT phase FROM campaigns")
+
+    with pytest.raises(core.Refus, match="ouvre le 02/01/2027"):
+        take(1, 1)
+    assert phase_on("2027-01-05") == "ouverte"
+    take(1, 8)                                             # dernier jour inclus
+    assert phase_on("2027-01-06") == "ajustement"
+    with pytest.raises(core.Refus, match="Repousse"):
+        core.move_phase(1, "ajustement", -1)
+    assert phase_on("2027-01-10") == "ajustement"          # caisse incomplète : on attend
+    with pytest.raises(core.Refus, match="terminé"):
+        take(2, 1)
+    now["d"] = "2027-01-08"
+    take(2, 1)
+    assert phase_on("2027-01-10") == "paiement"
+    assert phase_on("2027-01-20") == "paiement"            # commander reste une décision
+
+
+def test_edit_users(base):
+    with pytest.raises(core.Refus, match="déjà"):
+        main.save_user("Autre", "0600000101")
+    main.edit_user(1, "Alice", "0611111111", True, by=2)
+    assert q("SELECT phone FROM users WHERE id=1") == "+33611111111"
+    assert q("SELECT is_admin FROM users WHERE id=1") == 1
+    main.edit_user(1, "Alice", "0611111111", False, by=1)
+    assert q("SELECT is_admin FROM users WHERE id=1") == 1  # on garde ses propres droits
+    with pytest.raises(core.Refus, match="pris"):
+        main.edit_user(1, "Alice", "0600000102", True, by=2)
+
+
+def test_cheapest_crates():
+    citrons = {2: 700, 6: 1500, 9: 2000}
+    f = core.fill(citrons, 11)
+    assert f["ok"] and f["crates"] == [(9, 1), (2, 1)] and f["cost"] == 2700
+    f = core.fill(citrons, 12)
+    assert f["crates"] == [(6, 2)] and f["cost"] == 3000
+    f = core.fill({6: 1500, 10: 2200}, 8)
+    assert not f["ok"] and f["missing"] == 2 and f["excess"] == 2
+    assert core.fill({9: 2500}, 0)["cost"] == 0
+
+
+def test_several_formats(base):
+    core.add_product(1, "Citrons", "kg", {2: 700, 6: 1500, 9: 2000})
+    for _ in range(7):
+        core.change_qty(1, 2, 1)
+    core.move_phase(1, "ouverte", 1)
+    core.change_qty(2, 2, 1)                               # 8 = 6 + 2 : valide, encore modifiable
+    assert q("SELECT locked FROM products WHERE id=2") == 0
+    core.change_qty(2, 2, 1)                               # 9 : plus grand format plein
+    assert q("SELECT locked FROM products WHERE id=2") == 1
+    core.unlock(2)
+    core.change_qty(2, 2, -1)
+    core.move_phase(1, "ajustement", 1)                    # 8 est accepté
+    with db.read() as con:
+        assert sum(s["total"] for s in core.shares(con, 1)) == 2200
+
+
+def test_format_form():
+    assert core.parse_formats(["2", "", "9"], ["7", "", "20,50"]) == {2: 700, 9: 2050}
+    for sizes, prices in ((["2", "2"], ["1", "2"]), (["2,5"], ["3"]), (["2"], [""])):
+        with pytest.raises(core.Refus):
+            core.parse_formats(sizes, prices)

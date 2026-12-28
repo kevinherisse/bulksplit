@@ -16,17 +16,24 @@ CREATE TABLE IF NOT EXISTS sessions(
   expires_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS sms_log(id INTEGER PRIMARY KEY, created_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS campaigns(
-  id INTEGER PRIMARY KEY, name TEXT NOT NULL, order_end TEXT NOT NULL DEFAULT '',
-  adjust_end TEXT NOT NULL DEFAULT '', pickup TEXT NOT NULL DEFAULT '',
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, order_start TEXT NOT NULL DEFAULT '',
+  order_end TEXT NOT NULL DEFAULT '',
+  adjust_start TEXT NOT NULL DEFAULT '',
+  adjust_end TEXT NOT NULL DEFAULT '',
+  pay_start TEXT NOT NULL DEFAULT '',
+  pay_end TEXT NOT NULL DEFAULT '',
+  pickup TEXT NOT NULL DEFAULT '',
   phase TEXT NOT NULL DEFAULT 'ouverte'
     CHECK(phase IN ('ouverte','ajustement','paiement','commandee')),
   notified_phase TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS products(
   id INTEGER PRIMARY KEY, campaign_id INTEGER NOT NULL REFERENCES campaigns(id),
   name TEXT NOT NULL, unit TEXT NOT NULL DEFAULT 'kg',
-  crate_size INTEGER NOT NULL CHECK(crate_size > 0),
-  crate_price INTEGER NOT NULL CHECK(crate_price >= 0),
   locked INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS formats(
+  product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  size INTEGER NOT NULL CHECK(size > 0), price INTEGER NOT NULL CHECK(price >= 0),
+  PRIMARY KEY(product_id, size));
 CREATE TABLE IF NOT EXISTS orders(
   user_id INTEGER NOT NULL REFERENCES users(id),
   product_id INTEGER NOT NULL REFERENCES products(id),

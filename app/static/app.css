@@ -50,3 +50,12 @@ progress{width:100%;height:1rem;accent-color:var(--fruit)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 .people-list details{flex-basis:100%}summary.btn{list-style:none;cursor:pointer}summary::-webkit-details-marker{display:none}
 .more{margin-top:.75rem}.url{overflow-wrap:anywhere}
+nav.tabs{width:100%;display:grid;grid-template-columns:repeat(3,1fr)}
+nav.tabs>a{min-height:2.5rem;display:flex;align-items:center;justify-content:center;text-decoration:none}
+.phase{border:0;padding:0;margin:0;display:grid;grid-template-columns:1fr 1fr;gap:.25rem .5rem;min-width:0}
+.phase legend{font-weight:650;margin-bottom:.375rem;padding:0}.phase .field{min-width:0}.phase .input{min-width:0;width:100%}
+.card>section>.add:first-child{margin-top:0}
+nav.tabs{height:auto}
+.formats{border:0;padding:0;margin:0;display:grid;gap:.5rem;min-width:0}.formats legend{font-weight:500;font-size:.875rem;padding:0;margin-bottom:.375rem}
+.format{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}.format .input{width:100%;min-width:0}
+.format.head{font-size:.875rem;color:var(--muted-foreground)}.formats .btn{justify-self:start}

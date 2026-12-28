@@ -1,13 +1,19 @@
 """Règles métier : phases, caisses, verrouillage, parts de chacun."""
 import re
 import unicodedata
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from . import db
 
 PHASES = ["ouverte", "ajustement", "paiement", "commandee"]
 LABELS = {"ouverte": "Commandes", "ajustement": "Ajustement",
           "paiement": "Paiement", "commandee": "Commandée"}
+
+
+DATES = ("order_start", "order_end", "adjust_start", "adjust_end", "pay_start", "pay_end", "pickup")
+WINDOWS = {"ouverte": ("order_start", "order_end"), "ajustement": ("adjust_start", "adjust_end"),
+           "paiement": ("pay_start", "pay_end")}
 
 
 class Refus(Exception):
@@ -46,11 +52,46 @@ def _campaign(con, cid):
 
 def _product(con, pid):
     p = con.execute(
-        "SELECT p.*, c.phase FROM products p JOIN campaigns c ON c.id=p.campaign_id"
+        "SELECT p.*, c.phase, " + ", ".join("c." + d for d in DATES) + " FROM products p JOIN campaigns c ON c.id=p.campaign_id"
         " WHERE p.id=?", (pid,)).fetchone()
     if not p:
         raise Refus("Produit introuvable.")
     return p
+
+
+def formats(con, pid: int) -> dict[int, int]:
+    """Tailles de caisse et leur prix, de la plus petite à la plus grande."""
+    return {r["size"]: r["price"] for r in con.execute(
+        "SELECT * FROM formats WHERE product_id=? ORDER BY size", (pid,))}
+
+
+def fill(sizes: dict[int, int], total: int) -> dict:
+    """Cherche les caisses les moins chères qui font exactement `total`.
+
+    Renvoie aussi les totaux réalisables juste en dessous et juste au-dessus.
+    """
+    biggest = max(sizes)
+    top = max(1, -(-total // biggest)) * biggest       # toujours réalisable
+    best = [(0, 0, 0)] + [None] * top                  # (prix, nb de caisses, dernière taille)
+    for n in range(1, top + 1):
+        best[n] = min(((best[n - k][0] + p, best[n - k][1] + 1, k)
+                       for k, p in sizes.items() if k <= n and best[n - k]), default=None)
+    up = next(n for n in range(total, top + 1) if best[n])
+    down = next(n for n in range(total, -1, -1) if best[n])
+    crates, n = {}, up
+    while n:
+        k = best[n][2]
+        crates[k] = crates.get(k, 0) + 1
+        n -= k
+    # Hors compte rond : estimation au prix du prochain total réalisable.
+    cost = (best[up][0] * total + up // 2) // up if up else 0
+    return {"ok": up == total, "cost": cost, "crates": sorted(crates.items(), reverse=True),
+            "missing": up - total, "excess": total - down, "target": top}
+
+
+def _is_full(con, pid: int, total: int) -> bool:
+    """Vrai quand il n'y a plus que des caisses du plus grand format."""
+    return total > 0 and total % max(formats(con, pid)) == 0
 
 
 def _total(con, pid):
@@ -66,6 +107,8 @@ def change_qty(user_id: int, product_id: int, delta: int) -> None:
         p = _product(con, product_id)
         if p["phase"] not in ("ouverte", "ajustement"):
             raise Refus("Les quantités ne sont plus modifiables.")
+        if why := closed_reason(p):
+            raise Refus(why)
         if p["locked"]:
             raise Refus(f"{p['name']} : caisse déjà complète, ta quantité n'a pas changé.")
         row = con.execute("SELECT qty FROM orders WHERE user_id=? AND product_id=?",
@@ -76,7 +119,7 @@ def change_qty(user_id: int, product_id: int, delta: int) -> None:
         con.execute("INSERT INTO orders VALUES(?,?,?) ON CONFLICT(user_id,product_id)"
                     " DO UPDATE SET qty=excluded.qty", (user_id, product_id, qty))
         total = _total(con, product_id)
-        if p["phase"] == "ajustement" and total and total % p["crate_size"] == 0:
+        if p["phase"] == "ajustement" and _is_full(con, product_id, total):
             con.execute("UPDATE products SET locked=1 WHERE id=?", (product_id,))
 
 
@@ -93,69 +136,151 @@ def drop_product(product_id: int) -> None:
         if _product(con, product_id)["phase"] not in ("ouverte", "ajustement"):
             raise Refus("Trop tard pour retirer un produit.")
         con.execute("DELETE FROM orders WHERE product_id=?", (product_id,))
-        con.execute("DELETE FROM products WHERE id=?", (product_id,))
+        con.execute("DELETE FROM products WHERE id=?", (product_id,))  # et ses formats
 
 
-def _product_fields(name: str, unit: str, crate_size: int, price: int) -> tuple:
+def _product_fields(name: str, unit: str, sizes: dict[int, int]) -> tuple:
     name, unit = name.strip()[:60], unit.strip()[:12]
-    if not name or not unit or not 1 <= crate_size <= 1000:
-        raise Refus("Il faut un nom, une unité et une taille de caisse.")
-    return name, unit, crate_size, price
+    if not name or not unit:
+        raise Refus("Il faut un nom et une unité.")
+    if not 1 <= len(sizes) <= 8 or not all(1 <= k <= 1000 for k in sizes):
+        raise Refus("Il faut entre 1 et 8 formats de caisse, avec leur prix.")
+    return name, unit
 
 
-def add_product(cid: int, name: str, unit: str, crate_size: int, price: int) -> None:
-    fields = _product_fields(name, unit, crate_size, price)
+def parse_formats(sizes: list[str], prices: list[str]) -> dict[int, int]:
+    out = {}
+    for size, price in zip(sizes, prices):
+        size, price = size.strip(), price.strip()
+        if not size and not price:
+            continue                                   # ligne laissée vide
+        if not re.fullmatch(r"\d{1,4}", size):
+            raise Refus("La taille de caisse doit être un nombre entier.")
+        if int(size) in out:
+            raise Refus(f"Le format {size} est indiqué deux fois.")
+        out[int(size)] = parse_price(price)
+    return out
+
+
+def _save_formats(con, pid: int, sizes: dict[int, int]) -> None:
+    con.execute("DELETE FROM formats WHERE product_id=?", (pid,))
+    con.executemany("INSERT INTO formats VALUES(?,?,?)", [(pid, k, p) for k, p in sizes.items()])
+
+
+def _insert_product(con, cid: int, name: str, unit: str, sizes: dict[int, int]) -> None:
+    pid = con.execute("INSERT INTO products(campaign_id,name,unit) VALUES(?,?,?)",
+                      (cid, name, unit)).lastrowid
+    _save_formats(con, pid, sizes)
+
+
+def add_product(cid: int, name: str, unit: str, sizes: dict[int, int]) -> None:
+    fields = _product_fields(name, unit, sizes)
     with db.write() as con:
         if _campaign(con, cid)["phase"] != "ouverte":
             raise Refus("On ajoute des produits seulement pendant les commandes.")
-        con.execute("INSERT INTO products(campaign_id,name,unit,crate_size,crate_price)"
-                    " VALUES(?,?,?,?,?)", (cid, *fields))
+        _insert_product(con, cid, *fields, sizes)
 
 
-def edit_product(pid: int, name: str, unit: str, crate_size: int, price: int) -> None:
-    fields = _product_fields(name, unit, crate_size, price)
+def edit_product(pid: int, name: str, unit: str, sizes: dict[int, int]) -> None:
+    fields = _product_fields(name, unit, sizes)
     with db.write() as con:
         p = _product(con, pid)
         if p["phase"] not in ("ouverte", "ajustement"):
             raise Refus("Les paiements sont ouverts : le prix ne peut plus changer.")
-        if p["phase"] == "ajustement" and crate_size != p["crate_size"]:
-            raise Refus("La taille de caisse ne change plus pendant l'ajustement.")
-        con.execute("UPDATE products SET name=?, unit=?, crate_size=?, crate_price=? WHERE id=?",
-                    (*fields, pid))
+        if p["phase"] == "ajustement" and set(sizes) != set(formats(con, pid)):
+            raise Refus("Les tailles de caisse ne changent plus pendant l'ajustement.")
+        con.execute("UPDATE products SET name=?, unit=? WHERE id=?", (*fields, pid))
+        _save_formats(con, pid, sizes)
 
 
-def _campaign_fields(name: str, *dates: str) -> tuple:
+def today() -> str:
+    return datetime.now(ZoneInfo("Europe/Paris")).date().isoformat()
+
+
+def fr(iso: str) -> str:
+    return date.fromisoformat(iso).strftime("%d/%m/%Y") if iso else ""
+
+
+def window(c) -> tuple[str, str]:
+    """Début et fin de l'étape en cours (vides si non fixés)."""
+    a, b = WINDOWS.get(c["phase"], ("", ""))
+    return (c[a], c[b]) if a else ("", "")
+
+
+def closed_reason(c) -> str:
+    """Pourquoi on ne peut pas modifier les quantités aujourd'hui, ou ''."""
+    start, end = window(c)
+    if start and today() < start:
+        return f"Ça ouvre le {fr(start)}."
+    if end and today() > end:
+        return f"C'est terminé depuis le {fr(end)}."
+    return ""
+
+
+def _campaign_fields(name: str, dates: dict) -> tuple:
     if not name.strip():
-        raise Refus("Donne un nom à la commande.")
+        raise Refus("Donne un nom à la campagne.")
+    d = {k: dates.get(k, "") for k in DATES}
     try:
-        known = [date.fromisoformat(d) for d in dates if d]
+        # Réécrit au format AAAA-MM-JJ : les comparaisons de texte restent justes.
+        d = {k: date.fromisoformat(v).isoformat() if v else "" for k, v in d.items()}
     except ValueError:
         raise Refus("Une des dates n'est pas valide.") from None
-    if known != sorted(known):
-        raise Refus("Les dates doivent se suivre : commandes, ajustement, puis retrait.")
-    return (name.strip()[:60], *dates)
+    last = ""
+    for phase, (a, b) in WINDOWS.items():
+        if d[a] and d[b] and d[b] < d[a]:
+            raise Refus(f"{LABELS[phase]} : la fin est avant le début.")
+        first = d[a] or d[b]
+        if first and last and first <= last:
+            raise Refus(f"{LABELS[phase]} : cette étape doit commencer après la fin de la précédente.")
+        last = d[b] or d[a] or last
+    if d["pickup"] and d["pickup"] < (d["pay_start"] or d["adjust_end"] or d["order_end"]):
+        raise Refus("Le retrait des fruits est prévu trop tôt.")
+    return (name.strip()[:60], *d.values())
 
 
-def new_campaign(name: str, order_end: str = "", adjust_end: str = "", pickup: str = "") -> None:
-    fields = _campaign_fields(name, order_end, adjust_end, pickup)
+def new_campaign(name: str, dates: dict | None = None) -> None:
+    """Ouvre une campagne en reprenant les produits et les prix de la précédente."""
+    fields = _campaign_fields(name, dates or {})
     with db.write() as con:
         c = current(con)
         if c and c["phase"] != "commandee":
-            raise Refus("Termine d'abord la commande en cours.")
-        con.execute("INSERT INTO campaigns(name,order_end,adjust_end,pickup) VALUES(?,?,?,?)", fields)
+            raise Refus("Termine d'abord la campagne en cours.")
+        new = con.execute(f"INSERT INTO campaigns(name,{','.join(DATES)}) VALUES(?,?,?,?,?,?,?,?)",
+                          fields).lastrowid
+        if c:
+            for p in con.execute("SELECT * FROM products WHERE campaign_id=? ORDER BY id",
+                                 (c["id"],)).fetchall():
+                _insert_product(con, new, p["name"], p["unit"], formats(con, p["id"]))
 
 
-def edit_campaign(cid: int, name: str, order_end: str, adjust_end: str, pickup: str) -> None:
-    fields = _campaign_fields(name, order_end, adjust_end, pickup)
+def edit_campaign(cid: int, name: str, dates: dict) -> None:
+    fields = _campaign_fields(name, dates)
     with db.write() as con:
         _campaign(con, cid)
-        con.execute("UPDATE campaigns SET name=?, order_end=?, adjust_end=?, pickup=? WHERE id=?",
+        con.execute(f"UPDATE campaigns SET name=?, {', '.join(d + '=?' for d in DATES)} WHERE id=?",
                     (*fields, cid))
 
 
-def end_date(c) -> str:
-    """Date limite de l'étape en cours."""
-    return {"ouverte": c["order_end"], "ajustement": c["adjust_end"]}.get(c["phase"], "")
+def next_start(c) -> str:
+    return {"ouverte": c["adjust_start"], "ajustement": c["pay_start"]}.get(c["phase"], "")
+
+
+def sync() -> None:
+    """Passe à l'étape suivante quand sa date de début est arrivée.
+
+    Si une condition manque (caisse incomplète, aucune commande), rien ne bouge :
+    l'organisateur tranche.
+    """
+    for _ in range(2):
+        with db.read() as con:
+            c = current(con)
+        if not c or not next_start(c) or today() < next_start(c):
+            return
+        try:
+            move_phase(c["id"], c["phase"], 1)
+        except Refus:
+            return
 
 
 def move_phase(cid: int, frm: str, step: int, force: bool = False) -> None:
@@ -168,12 +293,14 @@ def move_phase(cid: int, frm: str, step: int, force: bool = False) -> None:
         if not 0 <= i < len(PHASES) or frm == "commandee":
             raise Refus("Changement de phase impossible.")
         to = PHASES[i]
+        if step == -1 and (start := next_start({**dict(c), "phase": to})) and today() >= start:
+            raise Refus(f"Repousse d'abord le début de l'étape « {LABELS[frm]} » (prévu le {fr(start)}).")
         products = [(p, _total(con, p["id"])) for p in con.execute(
             "SELECT * FROM products WHERE campaign_id=?", (cid,)).fetchall()]
         if step == 1 and not any(t for _, t in products):
             raise Refus("Personne n'a encore commandé.")
         if to == "paiement":
-            bad = [p["name"] for p, t in products if t % p["crate_size"]]
+            bad = [p["name"] for p, t in products if not fill(formats(con, p["id"]), t)["ok"]]
             if bad:
                 raise Refus("Caisses incomplètes : " + ", ".join(bad) + ".")
         if to == "commandee" and not force:
@@ -184,7 +311,7 @@ def move_phase(cid: int, frm: str, step: int, force: bool = False) -> None:
                 "SELECT 1 FROM payments WHERE campaign_id=?", (cid,)).fetchone():
             raise Refus("Des paiements sont déjà cochés : décoche-les d'abord.")
         for p, t in products:
-            lock = to != "ouverte" and t > 0 and t % p["crate_size"] == 0
+            lock = to != "ouverte" and _is_full(con, p["id"], t)
             con.execute("UPDATE products SET locked=? WHERE id=?", (int(lock), p["id"]))
         con.execute("UPDATE campaigns SET phase=? WHERE id=?", (to, cid))
 
@@ -214,8 +341,7 @@ def shares(con, cid: int) -> list[dict]:
             "SELECT o.*, u.name FROM orders o JOIN users u ON u.id=o.user_id"
             " WHERE product_id=? AND qty>0 ORDER BY u.id", (p["id"],)).fetchall()
         qtys = [r["qty"] for r in rows]
-        # Prix exact quand les caisses sont pleines, estimation arrondie avant.
-        due = (sum(qtys) * p["crate_price"] + p["crate_size"] // 2) // p["crate_size"]
+        due = fill(formats(con, p["id"]), sum(qtys))["cost"]
         for r, cents in zip(rows, split_cents(due, qtys)):
             s = people.setdefault(r["user_id"], {
                 "id": r["user_id"], "name": r["name"], "lines": [], "total": 0,
@@ -250,10 +376,9 @@ def board(con, uid: int) -> dict:
     for p in con.execute("SELECT * FROM products WHERE campaign_id=? ORDER BY id", (c["id"],)).fetchall():
         rows = con.execute("SELECT u.id, u.name, qty FROM orders JOIN users u ON u.id=user_id"
                            " WHERE product_id=? AND qty>0 ORDER BY u.name", (p["id"],)).fetchall()
-        total, size = sum(r["qty"] for r in rows), p["crate_size"]
-        crates = -(-total // size)
-        products.append({**dict(p), "total": total, "crates": crates, "rest": total % size,
-                         "target": max(crates, 1) * size, "missing": max(crates, 1) * size - total,
+        total, sizes = sum(r["qty"] for r in rows), formats(con, p["id"])
+        products.append({**dict(p), **fill(sizes, total), "total": total,
+                         "formats": list(sizes.items()),
                          "mine": next((r["qty"] for r in rows if r["id"] == uid), 0),
                          "people": [{"name": r["name"], "qty": r["qty"]} for r in rows]})
     sh = shares(con, c["id"])

@@ -15,7 +15,7 @@
 <header class="top">
   <a class="brand" href="/"><i></i>Bulksplit</a>
   <nav>
-    {% if user.is_admin %}<a class="btn" data-variant="ghost" data-size="sm" href="{{ '/' if admin_page else '/admin' }}">{{ 'Commande' if admin_page else 'Gérer' }}</a>{% endif %}
+    {% if user.is_admin %}<a class="btn" data-variant="ghost" data-size="sm" href="{{ '/' if tab else '/admin' }}">{{ 'Voir la commande' if tab else 'Gérer' }}</a>{% endif %}
     <form method="post" action="/deconnexion"><button class="btn" data-variant="ghost" data-size="sm">Quitter</button></form>
   </nav>
 </header>

@@ -7,6 +7,13 @@ Commandes groupées entre amis, ajustées à la caisse près.
 3. **Paiement** : virement avec référence unique ou espèces, coché par l'organisateur.
 4. **Commandée** : l'organisateur passe la commande chez le producteur.
 
+Chaque étape a une date de début et de fin (incluses, heure de Paris). L'ajustement et le
+paiement s'ouvrent seuls à leur date ; le paiement attend que toutes les caisses soient pleines.
+
+Un produit peut avoir plusieurs formats de caisse (2, 6 et 9 kg). Le site choisit la combinaison
+la moins chère qui tombe juste. Il verrouille quand le total remplit exactement des caisses du plus
+grand format ; les autres combinaisons sont acceptées à la fin de l'ajustement.
+
 ## Essayer
 
 ```sh
@@ -41,7 +48,7 @@ relisent le total. Voir `tests/test_app.py`, avec 30 personnes pour une seule pl
 
 ## Limites
 
-- Quantités entières et une seule taille de caisse par produit.
+- Quantités entières (pas de demi-kilo).
 - Frais de port non gérés.
 - Virements cochés à la main.
 

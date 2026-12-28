@@ -1,0 +1,27 @@
+{% extends "admin.html" %}
+{% macro product_form(c, p) %}{% set n = p.id if p else 'new' %}<form method="post" action="/admin/produit" class="stack add"><input type="hidden" name="cid" value="{{ c.id }}">{% if p %}<input type="hidden" name="pid" value="{{ p.id }}">{% endif %}
+  <div class="field"><label for="pn{{ n }}">{{ 'Nom' if p else 'Ajouter un produit' }}</label><input class="input" id="pn{{ n }}" name="name" value="{{ p.name if p }}" placeholder="Oranges Navel bio" required></div>
+  <div class="field"><label for="pu{{ n }}">Unité</label><input class="input" id="pu{{ n }}" name="unit" value="{{ p.unit if p else 'kg' }}" required></div>
+  <fieldset class="formats"><legend>Formats de caisse</legend>
+    <div class="format head"><span>Taille</span><span>Prix (€)</span></div>
+    {% for k, v in (p.formats if p else [('','')]) %}<div class="format">
+      <input class="input" name="size" inputmode="numeric" aria-label="Taille de la caisse" value="{{ k }}" placeholder="9" {% if c.phase != 'ouverte' %}readonly{% endif %}>
+      <input class="input" name="price" inputmode="decimal" aria-label="Prix de la caisse" value="{{ v|euros|replace(' €','') if p }}" placeholder="24,50"></div>{% endfor %}
+    {% if c.phase == 'ouverte' %}<button type="button" class="btn" data-variant="ghost" data-size="sm" data-add-format>+ Autre format</button>{% endif %}
+  </fieldset>
+  <button class="btn" data-variant="outline">{{ 'Enregistrer' if p else 'Ajouter' }}</button></form>{% endmacro %}
+{% block panel %}
+<div class="intro"><h1>Produits</h1><p>{% if not c %}Crée d'abord une <a href="/admin">campagne</a>, puis ajoute ses produits ici.
+  {% elif c.phase == 'commandee' %}Ils seront repris dans la prochaine campagne, où tu pourras changer les prix.
+  {% elif c.phase == 'paiement' %}Les paiements sont ouverts : les prix ne changent plus.
+  {% else %}{{ c.name }}{% endif %}</p></div>
+{% if c %}{% set editable = c.phase in ('ouverte','ajustement') %}
+<article class="card"><section><ul class="lines people-list">{% for p in products %}
+  <li><span><strong>{{ p.name }}</strong>{% if p.locked %} <span class="badge ok">complet</span>{% endif %}<br><small>{% for k, v in p.formats %}{{ k }} {{ p.unit }} à {{ v|euros }}<br>{% endfor %}{{ p.total }} {{ p.unit }} demandés</small></span>
+    {% if editable %}<details><summary class="btn" data-variant="outline" data-size="sm">Modifier</summary>
+      {{ product_form(c, p) }}
+      <div class="acts more">{% if p.locked and c.phase == 'ajustement' %}<form method="post" action="/admin/produit/{{ p.id }}/deverrouiller"><button class="btn" data-variant="outline" data-size="sm">Déverrouiller</button></form>{% endif %}
+      <form method="post" action="/admin/produit/{{ p.id }}/retirer" data-confirm="Retirer {{ p.name }} et les quantités de tout le monde ?"><button class="btn" data-variant="destructive" data-size="sm">Retirer le produit</button></form></div></details>{% endif %}</li>
+  {% else %}<li class="muted">Aucun produit pour l'instant.</li>{% endfor %}</ul></section></article>
+{% if c.phase == 'ouverte' %}<article class="card"><section>{{ product_form(c, none) }}</section></article>{% endif %}
+{% endif %}{% endblock %}

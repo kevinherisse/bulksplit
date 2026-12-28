@@ -47,3 +47,10 @@ document.addEventListener('click', async e => {
     await navigator.clipboard.writeText(text); b.textContent = 'Invitation copiée';
   } catch (err) { if (err.name !== 'AbortError') prompt('Copie ce message :', text); }
 });
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-add-format]');
+  if (!b) return;
+  const row = b.previousElementSibling.cloneNode(true);
+  row.querySelectorAll('input').forEach(i => { i.value = ''; });
+  b.before(row); row.querySelector('input').focus();
+});

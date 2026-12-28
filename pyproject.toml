@@ -4,7 +4,14 @@ version = "0.1.0"
 description = "Commandes groupées entre amis, ajustées à la caisse près."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = ["fastapi", "uvicorn", "jinja2", "python-multipart", "httpx"]
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "jinja2",
+    "python-multipart",
+    "httpx",
+    "tzdata>=2026.6",
+]
 
 [dependency-groups]
 dev = ["pytest"]

@@ -45,7 +45,8 @@ def jour(iso: str) -> str:
 
 tpl.env.filters |= {"euros": euros, "jour": jour,
                     "iban": lambda s: " ".join(re.findall(".{1,4}", s.replace(" ", "")))}
-tpl.env.globals |= {"PHASES": core.PHASES, "LABELS": core.LABELS, "end_date": core.end_date, "config": config}
+tpl.env.globals |= {"PHASES": core.PHASES, "LABELS": core.LABELS, "WINDOWS": core.WINDOWS,
+                    "window": core.window, "closed_reason": core.closed_reason, "config": config}
 
 
 class NeedLogin(Exception):
@@ -148,6 +149,7 @@ def logout(request: Request):
 # --- Commande ----------------------------------------------------------------
 
 def render_board(request, user, name="board.html", status=200, error=""):
+    core.sync()
     with db.read() as con:
         data = core.board(con, user["id"])
     return page(request, name, status, user=user, error=error, **data)
@@ -166,6 +168,7 @@ def live(request: Request, user=Depends(me)):
 @app.post("/ajuster", response_class=HTMLResponse)
 def adjust(request: Request, product: int = Form(...), delta: int = Form(...), user=Depends(me)):
     name = "_live.html" if request.headers.get("x-live") else "board.html"
+    core.sync()
     try:
         core.change_qty(user["id"], product, delta)
     except Refus as e:
@@ -175,47 +178,72 @@ def adjust(request: Request, product: int = Form(...), delta: int = Form(...), u
 
 # --- Administration ----------------------------------------------------------
 
-def render_admin(request, user, error="", done="", status=200):
+TABS = {"campagne": "/admin", "produits": "/admin/produits", "utilisateurs": "/admin/utilisateurs"}
+
+
+def render_admin(request, user, tab="campagne", error="", done="", status=200):
+    core.sync()
     with db.read() as con:
         data = core.board(con, user["id"])
         users = con.execute("SELECT * FROM users WHERE active=1 ORDER BY name").fetchall()
-    return page(request, "admin.html", status, user=user, users=users, error=error, done=done, **data)
+    return page(request, f"admin_{tab}.html", status, user=user, users=users, tab=tab, TABS=TABS,
+                error=error, done=done, **data)
 
 
-def act(request, user, fn, *args):
+def act(request, user, tab, fn, *args):
     try:
         fn(*args)
     except Refus as e:
-        return render_admin(request, user, str(e), status=409)
-    return RedirectResponse("/admin", 303)
+        return render_admin(request, user, tab, str(e), status=409)
+    return RedirectResponse(TABS[tab], 303)
 
 
 @app.get("/admin", response_class=HTMLResponse)
-def admin_page(request: Request, user=Depends(admin)):
+def admin_campaign(request: Request, user=Depends(admin)):
     return render_admin(request, user)
 
 
+@app.get("/admin/produits", response_class=HTMLResponse)
+def admin_products(request: Request, user=Depends(admin)):
+    return render_admin(request, user, "produits")
+
+
+@app.get("/admin/utilisateurs", response_class=HTMLResponse)
+def admin_users(request: Request, user=Depends(admin)):
+    return render_admin(request, user, "utilisateurs")
+
+
 @app.post("/admin/commande")
-def a_campaign(request: Request, cid: int = Form(0), name: str = Form(""), order_end: str = Form(""),
-               adjust_end: str = Form(""), pickup: str = Form(""), user=Depends(admin)):
-    fields = (name, order_end, adjust_end, pickup)
+def a_campaign(request: Request, cid: int = Form(0), name: str = Form(""),
+               order_start: str = Form(""),
+               order_end: str = Form(""),
+               adjust_start: str = Form(""),
+               adjust_end: str = Form(""),
+               pay_start: str = Form(""),
+               pay_end: str = Form(""),
+               pickup: str = Form(""),
+               user=Depends(admin)):
+    dates = dict(zip(core.DATES, (order_start, order_end, adjust_start, adjust_end,
+                                  pay_start, pay_end, pickup)))
     if cid:
-        return act(request, user, core.edit_campaign, cid, *fields)
-    return act(request, user, core.new_campaign, *fields)
+        return act(request, user, "campagne", core.edit_campaign, cid, name, dates)
+    return act(request, user, "campagne", core.new_campaign, name, dates)
 
 
 @app.post("/admin/phase")
 def a_phase(request: Request, cid: int = Form(...), frm: str = Form(...), step: int = Form(...),
             force: str = Form(""), user=Depends(admin)):
-    return act(request, user, core.move_phase, cid, frm, step, bool(force))
+    return act(request, user, "campagne", core.move_phase, cid, frm, step, bool(force))
 
 
 @app.post("/admin/produit")
-def a_product(request: Request, cid: int = Form(...), pid: int = Form(0), name: str = Form(""), unit: str = Form("kg"),
-              size: int = Form(...), price: str = Form(...), user=Depends(admin)):
-    if pid:
-        return act(request, user, lambda: core.edit_product(pid, name, unit, size, core.parse_price(price)))
-    return act(request, user, lambda: core.add_product(cid, name, unit, size, core.parse_price(price)))
+def a_product(request: Request, cid: int = Form(...), pid: int = Form(0), name: str = Form(""),
+              unit: str = Form("kg"), size: list[str] = Form([]), price: list[str] = Form([]),
+              user=Depends(admin)):
+    def save():
+        sizes = core.parse_formats(size, price)
+        core.edit_product(pid, name, unit, sizes) if pid else core.add_product(cid, name, unit, sizes)
+    return act(request, user, "produits", save)
 
 
 @app.post("/admin/produit/{pid}/{action}")
@@ -223,22 +251,44 @@ def a_product_action(request: Request, pid: int, action: str, user=Depends(admin
     fn = {"deverrouiller": core.unlock, "retirer": core.drop_product}.get(action)
     if not fn:
         return PlainTextResponse("Action inconnue.", 404)
-    return act(request, user, fn, pid)
+    return act(request, user, "produits", fn, pid)
 
 
 @app.post("/admin/paiement")
 def a_payment(request: Request, cid: int = Form(...), uid: int = Form(...), method: str = Form(""),
               user=Depends(admin)):
-    return act(request, user, core.set_payment, cid, uid, method)
+    return act(request, user, "campagne", core.set_payment, cid, uid, method)
 
 
-def save_user(name: str, phone: str) -> None:
+def save_user(name: str, phone: str, is_admin: bool = False) -> None:
+    """Autorise un numéro (ou réactive et met à jour un numéro déjà connu)."""
     if not name.strip():
         raise Refus("Il faut un prénom.")
     with db.write() as con:
-        con.execute("INSERT INTO users(name,phone) VALUES(?,?) ON CONFLICT(phone)"
-                    " DO UPDATE SET name=excluded.name, active=1",
-                    (name.strip()[:40], core.normalize_phone(phone)))
+        con.execute("INSERT INTO users(name,phone,is_admin) VALUES(?,?,?) ON CONFLICT(phone)"
+                    " DO UPDATE SET name=excluded.name, is_admin=excluded.is_admin, active=1"
+                    " WHERE active=0", (name.strip()[:40], core.normalize_phone(phone), int(is_admin)))
+        if not con.execute("SELECT changes()").fetchone()[0]:
+            raise Refus("Ce numéro est déjà autorisé.")
+
+
+def edit_user(uid: int, name: str, phone: str, is_admin: bool, by: int) -> None:
+    if not name.strip():
+        raise Refus("Il faut un prénom.")
+    phone = core.normalize_phone(phone)
+    with db.write() as con:
+        old = con.execute("SELECT * FROM users WHERE id=? AND active=1", (uid,)).fetchone()
+        if not old:
+            raise Refus("Utilisateur introuvable.")
+        if con.execute("SELECT 1 FROM users WHERE phone=? AND id<>?", (phone, uid)).fetchone():
+            raise Refus("Ce numéro est déjà pris.")
+        # On ne peut pas perdre ses propres droits par erreur.
+        con.execute("UPDATE users SET name=?, phone=?, is_admin=? WHERE id=?",
+                    (name.strip()[:40], phone, int(is_admin or uid == by), uid))
+        if phone != old["phone"]:
+            con.execute("UPDATE logins SET used=1 WHERE user_id=?", (uid,))
+            if uid != by:
+                con.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
 
 
 def remove_user(uid: int, by: int) -> None:
@@ -252,14 +302,17 @@ def remove_user(uid: int, by: int) -> None:
         con.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
 
 
-@app.post("/admin/ami")
-def a_user(request: Request, name: str = Form(""), phone: str = Form(""), user=Depends(admin)):
-    return act(request, user, save_user, name, phone)
+@app.post("/admin/utilisateur")
+def a_user(request: Request, uid: int = Form(0), name: str = Form(""), phone: str = Form(""),
+           is_admin: str = Form(""), user=Depends(admin)):
+    if uid:
+        return act(request, user, "utilisateurs", edit_user, uid, name, phone, bool(is_admin), user["id"])
+    return act(request, user, "utilisateurs", save_user, name, phone, bool(is_admin))
 
 
-@app.post("/admin/ami/{uid}/retirer")
+@app.post("/admin/utilisateur/{uid}/retirer")
 def a_user_remove(request: Request, uid: int, user=Depends(admin)):
-    return act(request, user, remove_user, uid, user["id"])
+    return act(request, user, "utilisateurs", remove_user, uid, user["id"])
 
 
 TEXTS = {
@@ -283,10 +336,10 @@ def a_notify(request: Request, tasks: BackgroundTasks, cid: int = Form(...), use
             targets = [u for u in con.execute("SELECT * FROM users WHERE active=1").fetchall()
                        if c["phase"] in ("ouverte", "ajustement") or u["id"] in ids]
     if not targets:
-        return render_admin(request, user, "Le groupe est déjà prévenu pour cette phase.", status=409)
+        return render_admin(request, user, error="Le groupe est déjà prévenu pour cette étape.", status=409)
     for u in targets:
         msg = f"Bonjour {u['name'].split()[0][:20]}, {TEXTS[c['phase']]} ({c['name'][:30]})."
-        if end := jour(core.end_date(c)):
+        if end := jour(core.window(c)[1]):
             msg += f" Jusqu'au {end}."
         tasks.add_task(sms.send, u["phone"], msg)
     return render_admin(request, user, done=f"{len(targets)} SMS en cours d'envoi.")
