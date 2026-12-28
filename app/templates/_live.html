@@ -7,7 +7,7 @@
   {% include "_steps.html" %}
   <p>{% if c.phase == 'ouverte' %}Indique ce que tu aimerais. On remplira les caisses ensemble à l'étape suivante.
   {% elif c.phase == 'ajustement' %}Ajoute ou retire pour remplir chaque caisse. Dès qu'elle est pleine, elle se verrouille.
-  {% elif c.phase == 'paiement' %}Les caisses sont bouclées. Tu peux payer ta part.
+  {% elif c.phase == 'paiement' %}Les caisses sont complètes !
   {% else %}La commande est passée. Voici ce qui t'attend.{% endif %}
   {% set closed = closed_reason(c) %}{% if closed and c.phase in ('ouverte','ajustement') %}<strong>{{ closed }}</strong>{% elif window(c)[1] %}<strong>Jusqu'au {{ window(c)[1]|jour }}.</strong>{% endif %}{% if c.pickup|jour %} Retrait prévu le {{ c.pickup|jour }}.{% endif %}</p>
 </div>
@@ -52,16 +52,17 @@
     <ul class="lines">{% for l in mine.lines %}<li><span>{{ l.name }}, {{ l.qty }} {{ l.unit }}</span><span>{{ l.cents|euros }}</span></li>{% endfor %}
       <li class="sum"><span>Total</span><span>{{ mine.total|euros }}</span></li></ul>
     {% if c.phase in ('paiement','commandee') %}
-      {% if mine.method %}<p class="badge ok">Paiement reçu, merci !</p>
+      {% if mine.method %}<p class="badge ok">Avance reçue, merci !</p>
       {% elif mine.announced %}
-      <p class="count"><span class="badge" data-variant="secondary">Paiement annoncé</span></p>
-      <p class="muted">L'organisateur confirmera dès que l'argent sera arrivé.</p>
-      <form method="post" action="/paye"><input type="hidden" name="cid" value="{{ c.id }}"><button class="btn" data-variant="link" name="paid" value="0">En fait, je n'ai pas encore payé</button></form>
+      <p class="count"><span class="badge" data-variant="secondary">Avance annoncée</span></p>
+      <p class="muted">Merci ! {{ config.ORGANIZER }} confirmera dès que l'argent sera arrivé.</p>
+      <form method="post" action="/paye"><input type="hidden" name="cid" value="{{ c.id }}"><button class="btn" data-variant="link" name="paid" value="0">En fait, pas encore</button></form>
       {% else %}
       <div class="stack payer">
+      <p class="ask">{{ config.PAY_MESSAGE|replace('{nom}', config.ORGANIZER) }}</p>
       {% if config.PAY_URL %}
-        <a class="btn" data-size="lg" href="{{ pay_link(mine.total, mine.reference) }}" target="_blank" rel="noopener" data-copy-ref="{{ mine.reference }}">Payer {{ mine.total|euros }} avec {{ config.PAY_NAME }}</a>
-        <p class="muted">{% if '{montant}' not in config.PAY_URL %}Tu devras saisir le montant : <strong>{{ mine.total|euros }}</strong>. {% endif %}Ta référence <strong>{{ mine.reference }}</strong> est copiée quand tu appuies, colle-la dans le message.{% if config.PAY_NOTE %} {{ config.PAY_NOTE }}{% endif %}</p>
+        <a class="btn" data-size="lg" href="{{ pay_link(mine.total, mine.reference) }}" target="_blank" rel="noopener" data-copy-ref="{{ mine.reference }}">Avancer {{ mine.total|euros }} à {{ config.ORGANIZER }}</a>
+        <p class="muted">{% if '{montant}' in config.PAY_URL %}Le bouton ouvre {{ config.PAY_NAME }}, le montant est déjà rempli.{% else %}Sur {{ config.PAY_NAME }}, saisis <strong>{{ mine.total|euros }}</strong> et colle le motif <strong>{{ mine.reference }}</strong> : il est copié quand tu appuies.{% endif %}{% if config.PAY_NOTE %} {{ config.PAY_NOTE }}{% endif %}</p>
       {% endif %}
       {% if config.IBAN or config.WERO_PHONE or not config.PAY_URL %}
       <details class="other" id="autres" {% if not config.PAY_URL %}open{% endif %}><summary class="btn" data-variant="outline">{{ 'Virement ou espèces' if not config.WERO_PHONE else 'Virement, Wero ou espèces' }}</summary>
@@ -72,8 +73,8 @@
         {% if config.WERO_PHONE %}<div><dt>Numéro pour Wero (dans l'appli de ta banque)</dt><dd>{{ config.WERO_PHONE }}</dd><button type="button" class="btn" data-variant="outline" data-size="sm" data-copy="{{ config.WERO_PHONE }}">Copier</button></div>{% endif %}
         <div><dt>Référence à indiquer</dt><dd>{{ mine.reference }}</dd><button type="button" class="btn" data-variant="outline" data-size="sm" data-copy="{{ mine.reference }}">Copier</button></div>
       </dl>
-      <p class="muted">En espèces, donne {{ mine.total|euros }} à l'organisateur.</p></details>{% endif %}
-      <form method="post" action="/paye"><input type="hidden" name="cid" value="{{ c.id }}"><button class="btn" data-variant="secondary" name="paid" value="1">J'ai payé</button></form>
+      <p class="muted">En espèces, donne {{ mine.total|euros }} à {{ config.ORGANIZER }}.</p></details>{% endif %}
+      <form method="post" action="/paye"><input type="hidden" name="cid" value="{{ c.id }}"><button class="btn" data-variant="secondary" name="paid" value="1">C'est fait, j'ai avancé l'argent</button></form>
       </div>{% endif %}
     {% endif %}
   </section>

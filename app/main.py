@@ -385,7 +385,7 @@ def a_user_remove(request: Request, uid: int, user=Depends(admin)):
 TEXTS = {
     "ouverte": "les commandes sont ouvertes",
     "ajustement": "place aux ajustements pour remplir les caisses",
-    "paiement": "les caisses sont bouclées, tu peux payer ta part",
+    "paiement": "les caisses sont bouclées, tu peux avancer ta part",
     "commandee": "la commande est passée",
 }
 

@@ -37,7 +37,7 @@ Caddy obtient le certificat HTTPS. Les données sont dans le volume `data`.
 
 `PAY_URL` ajoute un bouton « Payer » vers ta Page Lydia ou un autre service. Si l'adresse contient
 `{montant}` ou `{reference}`, ils sont remplis pour chacun. Le virement (`IBAN`), Wero
-(`WERO_PHONE`) et les espèces restent proposés dessous. « J'ai payé » prévient l'organisateur, qui
+(`WERO_PHONE`) et les espèces restent proposés dessous. « C'est fait » prévient l'organisateur, qui
 confirme à la réception.
 
 ## Nom du site

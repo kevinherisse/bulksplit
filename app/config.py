@@ -26,6 +26,9 @@ SMS_DAILY_LIMIT = int(env("SMS_DAILY_LIMIT", "60"))
 PAY_URL = env("PAY_URL")
 if PAY_URL and not PAY_URL.startswith("https://"):
     raise SystemExit("PAY_URL doit commencer par https://")
+# Personne à qui l'on avance l'argent, et message affiché ({nom} est remplacé).
+ORGANIZER = env("ORGANIZER") or ADMIN_NAME
+PAY_MESSAGE = env("PAY_MESSAGE") or "Merci de faire l'avance à {nom} pour qu'il puisse passer la commande."
 PAY_NAME = env("PAY_NAME", "Lydia")
 PAY_NOTE = env("PAY_NOTE")
 WERO_PHONE = env("WERO_PHONE")

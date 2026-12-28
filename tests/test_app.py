@@ -401,6 +401,7 @@ def test_crate_icon(base):
 
 
 def test_pay_button_and_announcement(base, monkeypatch):
+    monkeypatch.setattr(config, "ORGANIZER", "Kévin")
     monkeypatch.setattr(config, "PAY_URL", "https://pay.example/kevin")
     take(1, 9)
     with TestClient(main.app) as web:
@@ -409,18 +410,18 @@ def test_pay_button_and_announcement(base, monkeypatch):
         core.move_phase(1, "ouverte", 1)
         core.move_phase(1, "ajustement", 1)
         html = web.get("/").text
-        assert 'href="https://pay.example/kevin"' in html and "Payer 25,00" in html
-        assert "saisir le montant" in html
+        assert 'href="https://pay.example/kevin"' in html and "Avancer 25,00 € à Kévin" in html
+        assert "l&#39;avance à Kévin pour" in html and "saisis" in html
         monkeypatch.setattr(config, "PAY_URL", "https://paypal.me/kevin/{montant}EUR")
         html = web.get("/").text
-        assert 'href="https://paypal.me/kevin/25.00EUR"' in html and "saisir le montant" not in html
-        assert "Paiement annoncé" in web.post("/paye", data={"cid": 1, "paid": 1}).text
+        assert 'href="https://paypal.me/kevin/25.00EUR"' in html and "saisis" not in html
+        assert "Avance annoncée" in web.post("/paye", data={"cid": 1, "paid": 1}).text
         with pytest.raises(core.Refus, match="manquants"):                        # annoncé n'est pas reçu
             core.move_phase(1, "paiement", 1)
         with pytest.raises(core.Refus, match="annoncés"):
             core.move_phase(1, "paiement", -1)
         core.set_payment(1, 1, "virement")
-        assert "Paiement reçu" in web.get("/").text
+        assert "Avance reçue" in web.get("/").text
         assert web.post("/paye", data={"cid": 1, "paid": 0}).status_code == 409
         core.set_payment(1, 1, "")
-        assert "J'ai payé" in web.get("/").text
+        assert "j'ai avancé" in web.get("/").text
