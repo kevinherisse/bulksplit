@@ -324,8 +324,8 @@ def a_deliver(request: Request, uid: int = Form(...), pid: int = Form(...), done
 
 @app.post("/admin/phase")
 def a_phase(request: Request, cid: int = Form(...), frm: str = Form(...), step: int = Form(...),
-            force: str = Form(""), user=Depends(admin)):
-    return act(request, user, "campagne", core.move_phase, cid, frm, step, bool(force))
+            user=Depends(admin)):
+    return act(request, user, "campagne", core.move_phase, cid, frm, step)
 
 
 @app.post("/admin/produit")

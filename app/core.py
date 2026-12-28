@@ -359,7 +359,7 @@ def sync() -> None:
             return
 
 
-def move_phase(cid: int, frm: str, step: int, force: bool = False) -> None:
+def move_phase(cid: int, frm: str, step: int) -> None:
     """Avance ou recule d'une phase. `frm` évite un double clic."""
     with db.write() as con:
         c = _campaign(con, cid)
@@ -379,7 +379,7 @@ def move_phase(cid: int, frm: str, step: int, force: bool = False) -> None:
             bad = [p["name"] for p, t in products if not fill(formats(con, p["id"]), t)["ok"]]
             if bad:
                 raise Refus("Caisses incomplètes : " + ", ".join(bad) + ".")
-        if to == "commandee" and not force:
+        if to == "commandee":  # on ne commande que si tout le monde a payé
             due = [s["name"] for s in shares(con, cid) if not s["method"]]
             if due:
                 raise Refus("Paiements manquants : " + ", ".join(due) + ".")

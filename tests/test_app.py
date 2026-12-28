@@ -191,7 +191,12 @@ def test_admin_pages_every_phase(base, monkeypatch):
         web.post("/admin/produit", data={"cid": 1, "name": "Citrons", "size": 2, "price": "6,20"})
         take(1, 9)
         for frm in ("ouverte", "ajustement", "paiement"):
-            r = web.post("/admin/phase", data={"cid": 1, "frm": frm, "step": 1, "force": "1"})
+            if frm == "paiement":
+                refused = web.post("/admin/phase", data={"cid": 1, "frm": frm, "step": 1, "force": "1"})
+                assert refused.status_code == 409 and "Il manque Ami1" in refused.text
+                core.set_payment(1, 1, "cash")
+                assert "Tout le monde a payé" in web.get("/admin").text
+            r = web.post("/admin/phase", data={"cid": 1, "frm": frm, "step": 1})
             assert r.status_code == 200, r.text
             assert web.get("/").status_code == 200
         assert "Nouvelle campagne" in r.text
@@ -366,7 +371,9 @@ def test_photo_and_color(base):
         assert web.get("/photo/1").status_code == 200
         take(1, 9)
         for frm in ("ouverte", "ajustement", "paiement"):
-            core.move_phase(1, frm, 1, True)
+            if frm == "paiement":
+                core.set_payment(1, 1, "cash")
+            core.move_phase(1, frm, 1)
         core.new_campaign("Suivante")
         assert web.get("/photo/2").content == r.content                   # reprise
         web.post("/admin/produit", data={**form, "cid": 2, "pid": 2, "no_photo": "1"})
@@ -480,7 +487,9 @@ def test_todo_total_and_pickup(base):
         assert "Frais de port" in web.get("/").text
         core.move_phase(1, "ajustement", 1)
         assert web.post("/admin/retrait", data={"uid": 1, "pid": 1, "done": 1}).status_code == 409
-        core.move_phase(1, "paiement", 1, True)
+        core.set_payment(1, 1, "cash")
+        core.set_payment(1, uid, "cash")
+        core.move_phase(1, "paiement", 1)
         assert "0 personne" in web.get("/admin/retrait").text
         assert "1 personne servie sur 2" in web.post("/admin/retrait", data={"uid": 1, "pid": 1, "done": 1}).text
         assert "0 personne" in web.post("/admin/retrait", data={"uid": 1, "pid": 1, "done": 0}).text
@@ -554,6 +563,11 @@ def test_automatic_journey(base, monkeypatch):
     core.set_payment(1, 2, "virement")
     core.move_phase(1, "paiement", 1)
     assert at(4, 21) == 0 and at(5, 9) == 2
+    core.edit_campaign(1, "T", {"order_start": "2027-01-03", "pickup": "2027-01-16"})
+    core.deliver(2, 1, True)
+    assert at(16, 12) == 0 and at(17, 8) == 0
+    assert at(17, 9) == 1 and sent[0][0] == "101"          # seulement qui n'a pas tout récupéré
+    assert at(18, 12) == 0
 
 
 def test_welcome_and_switch_off(base, monkeypatch):

@@ -17,8 +17,9 @@
   {% set next = {'ouverte':"Passer à l'ajustement",'ajustement':'Ouvrir les paiements','paiement':'Marquer comme commandée'}[c.phase] %}
   <form method="post" action="/admin/phase" class="stack">
     <input type="hidden" name="cid" value="{{ c.id }}"><input type="hidden" name="frm" value="{{ c.phase }}">
-    {% if c.phase == 'paiement' %}<label class="check"><input class="input" type="checkbox" name="force" value="1"> Même s'il manque des paiements</label>{% endif %}
-    <button class="btn" name="step" value="1">{{ next }}</button>
+    {% set unpaid = shares|rejectattr('method')|list if c.phase == 'paiement' else [] %}
+    {% if c.phase == 'paiement' %}<p>{% if unpaid %}<strong>{{ shares|length - unpaid|length }} avance{{ 's' if shares|length - unpaid|length > 1 }} sur {{ shares|length }}.</strong> Il manque {{ unpaid|map(attribute='name')|join(', ') }}. La commande se débloque quand tout le monde a payé.{% else %}<strong>Tout le monde a payé, tu peux passer la commande !</strong>{% endif %}</p>{% endif %}
+    <button class="btn" name="step" value="1" {% if unpaid %}disabled{% endif %}>{{ next }}</button>
     {% if c.phase != 'ouverte' %}<button class="btn" data-variant="outline" name="step" value="-1">Revenir à l'étape précédente</button>{% endif %}
   </form>{% endif %}
   {% if c.phase == 'commandee' %}<a class="btn" href="/admin/retrait">Liste pour le jour du retrait</a>{% endif %}

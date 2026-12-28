@@ -5,13 +5,15 @@ from . import config, core, db, sms
 
 TITLES = {"bienvenue": "Bienvenue", "code": "Code de connexion", "ouverte": "Début de campagne",
           "ajustement": "Début de l'ajustement", "paiement": "Demande d'avance",
-          "rappel": "Rappel d'avance", "recu": "Avance reçue", "commandee": "Commande passée"}
+          "rappel": "Rappel d'avance", "recu": "Avance reçue", "commandee": "Commande passée",
+          "retrait": "Rappel de retrait"}
 WHEN = {"bienvenue": "Quand tu ajoutes quelqu'un", "code": "À chaque connexion",
         "ouverte": "À la date de début des commandes, dès 9 h",
         "ajustement": "10 minutes après le début de l'étape", "paiement": "10 minutes après le début de l'étape",
         "rappel": "Le lendemain de la demande, à ceux qui n'ont pas payé",
         "recu": "Quand tu coches une avance comme reçue",
-        "commandee": "10 minutes après avoir marqué la campagne comme commandée"}
+        "commandee": "10 minutes après avoir marqué la campagne comme commandée",
+        "retrait": "Le lendemain du retrait, à ceux dont la liste n'est pas entièrement cochée"}
 VARS = {"prenom": "prénom de la personne", "campagne": "nom de la campagne", "site": "nom du site",
         "lien": "lien vers le site", "code": "code à 6 chiffres", "date": "fin de l'étape",
         "montant": "somme à avancer", "retrait": "date de retrait", "organisateur": "ton prénom"}
@@ -23,6 +25,7 @@ ALLOWED["paiement"] |= {"date", "montant", "retrait"}
 ALLOWED["rappel"] |= {"date", "montant", "retrait"}
 ALLOWED["recu"] |= {"montant", "retrait"}
 ALLOWED["commandee"] |= {"retrait"}
+ALLOWED["retrait"] |= {"retrait"}
 DEFAULTS = {
     "bienvenue": "Bonjour {prenom}, {organisateur} t'invite à ses commandes groupées de fruits ! "
                  "Ton numéro suffit pour te connecter.",
@@ -33,6 +36,7 @@ DEFAULTS = {
     "rappel": "Bonjour {prenom}, petit rappel : il manque ton avance de {montant} pour passer la commande.",
     "recu": "Merci {prenom}, {organisateur} a bien reçu tes {montant}.[ Retrait prévu le {retrait}.]",
     "commandee": "Bonjour {prenom}, la commande est passée ![ Retrait prévu le {retrait}.]",
+    "retrait": "Bonjour {prenom}, tes fruits t'attendent encore ! Vois avec {organisateur} pour les récupérer.",
 }
 MAX_PARTS = 3
 
@@ -44,7 +48,7 @@ def links_allowed() -> bool:
 
 def default(key: str) -> str:
     text = DEFAULTS[key]
-    if links_allowed() and key not in ("recu", "commandee"):
+    if links_allowed() and key not in ("recu", "commandee", "retrait"):
         text += " Ou ouvre {lien}" if key == "code" else " {lien}"
     return text
 

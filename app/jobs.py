@@ -1,7 +1,7 @@
 """Envois automatiques : début d'étape et rappel du lendemain."""
 import logging
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from . import core, db, sms, texts
@@ -71,6 +71,22 @@ def _reminders(c) -> list[tuple[str, str]]:
     return [(phone, _message(c, "rappel", name, cents)) for phone, name, cents in out]
 
 
+def _pickup_reminders(c) -> list[tuple[str, str]]:
+    """Le lendemain du retrait, à ceux qui n'ont pas tout récupéré."""
+    if not c["pickup"]:
+        return []
+    late = (now().date() - date.fromisoformat(c["pickup"])).days
+    if not 1 <= late <= 3:                     # serveur arrêté ? pas de rappel une semaine après
+        return []
+    with db.write() as con:
+        if not is_auto(con, "retrait"):
+            return []
+        users = [con.execute("SELECT * FROM users WHERE id=?", (s["id"],)).fetchone()
+                 for s in core.shares(con, c["id"])
+                 if not s["delivered"] and claim(con, c["id"], "retrait", s["id"])]
+    return [(u["phone"], _message(c, "retrait", u["name"])) for u in users]
+
+
 def auto_notice(con, c) -> str:
     """'' si rien n'est prévu, 'now' si c'est l'heure, 'soon' si l'envoi est en attente."""
     if not c or not is_auto(con, c["phase"]) or con.execute(
@@ -96,7 +112,11 @@ def due_messages() -> list[tuple[str, str]]:
     if not c or not OPEN <= now().hour < CLOSE:
         return []
     out = phase_messages(c["id"]) if ready == "now" else []
-    return out + (_reminders(c) if c["phase"] == "paiement" else [])
+    if c["phase"] == "paiement":
+        out += _reminders(c)
+    if c["phase"] == "commandee":
+        out += _pickup_reminders(c)
+    return out
 
 
 def deliver(messages: list[tuple[str, str]]) -> None:
