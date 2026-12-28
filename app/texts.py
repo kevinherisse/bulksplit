@@ -59,19 +59,22 @@ def current(key: str) -> str:
     return r["text"] if r else default(key)
 
 
-def fill(text: str, values: dict) -> str:
+def fill(text: str, values: dict, gsm: bool = True) -> str:
     def put(part: str) -> str:
         return re.sub(r"\{(\w+)\}", lambda m: str(values.get(m[1], "")), part)
 
     def optional(m) -> str:                    # [ ... ] disparaît si une information manque
         return put(m[1]) if all(values.get(v) for v in re.findall(r"\{(\w+)\}", m[1])) else ""
     out = put(re.sub(r"\[([^\]]*)\]", optional, text))
-    return re.sub(r" {2,}", " ", sms.plain(out)).strip()
+    return re.sub(r" {2,}", " ", sms.plain(out) if gsm else out).strip()
 
 
-def build(key: str, name: str, **values) -> str:
+def build(key: str, name: str, by_mail: bool = False, **values) -> str:
     values = {"prenom": name.split()[0][:20], "campagne": core.order_name(), "site": core.site_name(),
               "organisateur": config.ORGANIZER, "lien": config.BASE_URL, **values}
+    if by_mail:                                # par e-mail, le lien est toujours possible
+        text = fill(current(key), values, gsm=False)
+        return text if values["lien"] in text else f"{text}\n\n{values['lien']}"
     if not links_allowed():
         values["lien"] = ""
     return fill(current(key), values)

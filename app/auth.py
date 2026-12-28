@@ -13,7 +13,7 @@ def h(s: str) -> str:
     return hashlib.sha256(s.encode()).hexdigest()
 
 
-def create_login(phone: str) -> str | None:
+def create_login(phone: str, by_mail: bool = False) -> str | None:
     """Prépare un code et renvoie le SMS, ou None (numéro inconnu ou trop de demandes)."""
     now = time.time()
     with db.write() as con:
@@ -28,7 +28,7 @@ def create_login(phone: str) -> str | None:
         con.execute("UPDATE logins SET used=1 WHERE user_id=?", (u["id"],))
         con.execute("INSERT INTO logins(user_id,code_hash,link_hash,created_at) VALUES(?,?,?,?)",
                     (u["id"], h(code), h(link), now))
-    return texts.build("code", u["name"], code=code, lien=f"{config.BASE_URL}/lien/{link}")
+    return texts.build("code", u["name"], by_mail, code=code, lien=f"{config.BASE_URL}/lien/{link}")
 
 
 def _session(con, user_id: int) -> str:

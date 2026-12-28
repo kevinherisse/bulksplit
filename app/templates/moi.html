@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block main %}
+{% if error %}<div class="alert notice" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div>{% endif %}
+<div class="intro"><h1>Mon compte</h1><p>{{ user.name }}, {{ user.phone }}</p></div>
+{% if mail_on %}<article class="card"><header><h2>Recevoir mes messages</h2>
+  <p>{% if user.channel == 'email' %}Par e-mail, à {{ user.email }}{% else %}Par SMS, au {{ user.phone }}{% endif %}</p></header>
+<section class="stack">
+{% if pending %}<form method="post" action="/moi/email/code" class="stack">
+    <div class="field"><label for="mc">Code envoyé à {{ pending }}</label><input class="input code" id="mc" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></div>
+    <button class="btn">Confirmer cette adresse</button></form>
+  <form method="post" action="/moi/sms"><button class="btn" data-variant="link">Finalement, garder les SMS</button></form>
+{% elif user.channel == 'email' %}<form method="post" action="/moi/sms"><button class="btn" data-variant="outline">Revenir aux SMS</button></form>
+{% else %}<p>Choisir l'e-mail permet de réduire les coûts d'envoi. Mais le SMS reste possible.</p>{% include "_email_form.html" %}{% endif %}
+</section></article>{% endif %}
+<article class="card"><header><h2>Mes données</h2><p><a class="link" href="/confidentialite">Ce que le site garde, et pourquoi</a></p></header><section class="stack">
+  <a class="btn" data-variant="outline" href="/moi/donnees" download>Télécharger mes données</a>
+  {% if user.is_admin %}<p class="muted">Pour effacer un compte admin, demande à un autre admin de le retirer.</p>
+  {% else %}<form method="post" action="/moi/effacer" data-confirm="Effacer définitivement ton prénom, ton numéro et ton adresse e-mail ? Tu ne pourras plus te connecter."><button class="btn" data-variant="destructive">Effacer mon compte</button></form>{% endif %}
+</section></article>
+{% endblock %}

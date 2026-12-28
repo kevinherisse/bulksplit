@@ -15,12 +15,14 @@
 <header class="top">
   <a class="brand" href="/"><i></i><span>{{ site_name.partition(' ')[0] }} <span class="nom">{{ site_name.partition(' ')[2] }}</span></span></a>
   <nav>
-    {% if user.is_admin %}<a class="btn" data-variant="ghost" data-size="sm" href="{{ '/' if tab else '/admin' }}">{{ 'Retour' if tab else 'Gérer' }}</a>{% endif %}
+    {% if user.is_admin or tab %}<a class="btn" data-variant="ghost" data-size="sm" href="{{ '/' if tab else '/admin' }}">{{ 'Retour' if tab else 'Gérer' }}</a>{% endif %}
+    {% if not tab %}<a class="btn" data-variant="ghost" data-size="sm" href="/moi">Compte</a>{% endif %}
     <form method="post" action="/deconnexion"><button class="btn" data-variant="ghost" data-size="sm">Quitter</button></form>
   </nav>
 </header>
 {% endif %}
 <main>{% block main %}{% endblock %}</main>
+<footer class="foot"><a href="/confidentialite">Tes données</a></footer>
 <script src="/static/app.js"></script>
 </body>
 </html>

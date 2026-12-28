@@ -56,6 +56,12 @@ Crée une clé sur https://eu.api.ovh.com/createToken/ avec deux droits seulemen
 
 Les textes des SMS se modifient dans Gérer > SMS.
 
+## E-mail et données personnelles
+
+Avec `MAIL_MODE=smtp`, chacun peut choisir l'e-mail à la place du SMS ; l'adresse est vérifiée par un
+code. La page `/confidentialite` décrit les données gardées. Chacun peut télécharger ou effacer les
+siennes dans « Compte ». Les campagnes de plus de `RETENTION_MONTHS` mois sont supprimées chaque jour.
+
 ## Ajustements simultanés
 
 Chaque clic est une transaction `BEGIN IMMEDIATE` SQLite : elles passent une par une et

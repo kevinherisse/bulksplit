@@ -4,7 +4,7 @@ import time
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from . import core, db, sms, texts
+from . import core, db, mail, privacy, sms, texts
 
 log = logging.getLogger("uvicorn.error")
 PARIS = ZoneInfo("Europe/Paris")
@@ -28,8 +28,10 @@ def claim(con, cid: int, key: str, uid: int = 0) -> bool:
                        (cid, key, uid, time.time())).rowcount == 1
 
 
-def _message(c, key: str, name: str, cents: int = 0) -> str:
-    return texts.build(key, name, date=core.fr(core.window(c)[1]), retrait=core.fr(c["pickup"]),
+def _message(c, key: str, user, cents: int = 0) -> tuple[str, str]:
+    """(destinataire, texte), par SMS ou e-mail selon le choix de la personne."""
+    to = privacy.contact(user)
+    return to, texts.build(key, user["name"], "@" in to, date=core.fr(core.window(c)[1]), retrait=core.fr(c["pickup"]),
                        montant=f"{cents // 100},{cents % 100:02d} euros" if cents else "")
 
 
@@ -42,7 +44,7 @@ def phase_messages(cid: int) -> list[tuple[str, str]]:
         due = {s["id"]: s["total"] for s in core.shares(con, cid)}
         users = [u for u in con.execute("SELECT * FROM users WHERE active=1").fetchall()
                  if c["phase"] in ("ouverte", "ajustement") or u["id"] in due]
-    return [(u["phone"], _message(c, c["phase"], u["name"], due.get(u["id"], 0))) for u in users]
+    return [_message(c, c["phase"], u, due.get(u["id"], 0)) for u in users]
 
 
 def receipt(cid: int, uid: int) -> list[tuple[str, str]]:
@@ -53,7 +55,7 @@ def receipt(cid: int, uid: int) -> list[tuple[str, str]]:
             return []
         c = core.current(con)
         u = con.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
-    return [(u["phone"], _message(c, "recu", u["name"], s["total"]))]
+    return [_message(c, "recu", u, s["total"])]
 
 
 def _reminders(c) -> list[tuple[str, str]]:
@@ -69,8 +71,8 @@ def _reminders(c) -> list[tuple[str, str]]:
             if s["method"] or s["announced"] or not claim(con, c["id"], "rappel", s["id"]):
                 continue
             u = con.execute("SELECT * FROM users WHERE id=?", (s["id"],)).fetchone()
-            out.append((u["phone"], u["name"], s["total"]))
-    return [(phone, _message(c, "rappel", name, cents)) for phone, name, cents in out]
+            out.append((u, s["total"]))
+    return [_message(c, "rappel", u, cents) for u, cents in out]
 
 
 def _pickup_reminders(c) -> list[tuple[str, str]]:
@@ -86,7 +88,7 @@ def _pickup_reminders(c) -> list[tuple[str, str]]:
         users = [con.execute("SELECT * FROM users WHERE id=?", (s["id"],)).fetchone()
                  for s in core.shares(con, c["id"])
                  if not s["delivered"] and claim(con, c["id"], "retrait", s["id"])]
-    return [(u["phone"], _message(c, "retrait", u["name"])) for u in users]
+    return [_message(c, "retrait", u) for u in users]
 
 
 def auto_notice(con, c) -> str:
@@ -126,12 +128,22 @@ def due_messages() -> list[tuple[str, str]]:
 
 
 def deliver(messages: list[tuple[str, str]]) -> None:
-    for phone, text in messages:
-        sms.send(phone, text, reserve=20)      # garde de quoi envoyer les codes de connexion
+    for to, text in messages:
+        if "@" in to:
+            mail.send(to, text)
+        else:
+            sms.send(to, text, reserve=20)     # garde de quoi envoyer les codes de connexion
+
+
+_purged = ""
 
 
 def tick() -> None:
+    global _purged
     try:
+        if _purged != (day := now().date().isoformat()):
+            privacy.purge()
+            _purged = day
         deliver(due_messages())
     except Exception:
         log.exception("Envois automatiques interrompus, nouvel essai dans une minute.")

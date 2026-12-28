@@ -1,2 +1,4 @@
 {% extends "base.html" %}
-{% block main %}<div id="live">{% include "_live.html" %}</div>{% endblock %}
+{% block main %}{% if mail_on and not user.asked %}<article class="card ask-mail"><header><h2>L'e-mail te convient ?</h2><p>Choisir l'e-mail permet de réduire les coûts d'envoi. Mais le SMS reste possible.</p></header>
+<section class="stack">{% include "_email_form.html" %}<form method="post" action="/moi/sms"><button class="btn" data-variant="outline">Non, garder les SMS</button></form></section></article>{% endif %}
+<div id="live">{% include "_live.html" %}</div>{% endblock %}

@@ -8,10 +8,10 @@
 {% block panel %}
 <div class="intro"><h1>Utilisateurs</h1><p>Seules ces personnes peuvent se connecter.</p></div>
 <article class="card"><section><ul class="lines people-list">{% for u in users %}
-  <li><span><strong>{{ u.name }}</strong>{% if u.is_admin %} <span class="badge" data-variant="secondary">admin</span>{% endif %}<br><small>{{ u.phone }}</small></span>
+  <li><span><strong>{{ u.name }}</strong>{% if u.is_admin %} <span class="badge" data-variant="secondary">admin</span>{% endif %}<br><small>{{ u.phone }}, {{ "e-mail" if u.channel == "email" else "SMS" }}</small></span>
     <details><summary class="btn" data-variant="outline" data-size="sm">Modifier</summary>{{ user_form(u) }}
-    {% if u.id != user.id %}<form class="more" method="post" action="/admin/utilisateur/{{ u.id }}/retirer" data-confirm="Retirer {{ u.name }} ?"><button class="btn" data-variant="destructive" data-size="sm">Retirer cette personne</button></form>{% endif %}</details></li>{% endfor %}</ul></section></article>
-<article class="card"><header><h2>Ajouter quelqu'un</h2></header><section>{{ user_form(none) }}</section></article>
+    {% if u.id != user.id %}<form class="more" method="post" action="/admin/utilisateur/{{ u.id }}/retirer" data-confirm="Retirer {{ u.name }} ? Son prénom, son numéro et son e-mail seront effacés définitivement."><button class="btn" data-variant="destructive" data-size="sm">Retirer cette personne</button></form>{% endif %}</details></li>{% endfor %}</ul></section></article>
+<article class="card"><header><h2>Ajouter quelqu'un</h2><p>Demande-lui d'abord son accord.</p></header><section>{{ user_form(none) }}</section></article>
 <article class="card"><header><h2>Lien à partager</h2><p>Le même pour tout le monde. Seuls les numéros autorisés pourront entrer.</p></header><section class="stack">
   <strong class="url">{{ config.BASE_URL }}</strong>
   <button class="btn" data-variant="outline" data-share="Salut ! {{ order_name }}, c'est ici : {{ config.BASE_URL }} (entre ton numéro, tu recevras un code par SMS)">Partager l'invitation</button>

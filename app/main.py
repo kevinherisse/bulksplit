@@ -6,11 +6,11 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import auth, config, core, db, jobs, look, sms, texts
+from . import auth, config, core, db, jobs, look, mail, privacy, sms, texts
 from .core import Refus
 
 HERE = Path(__file__).parent
@@ -97,7 +97,7 @@ def admin(user=Depends(me)):
 
 def page(request, name, status=200, **ctx):
     return tpl.TemplateResponse(request, name, {"site_name": core.site_name(), "order_name": core.order_name(),
-                                            "crate": core.crate_icon(), **ctx}, status_code=status)
+                                            "crate": core.crate_icon(), "mail_on": mail.enabled(), **ctx}, status_code=status)
 
 
 def signed_in(token: str):
@@ -115,15 +115,18 @@ def login_page(request: Request):
 
 
 @app.post("/connexion", response_class=HTMLResponse)
-def login_phone(request: Request, tasks: BackgroundTasks, phone: str = Form(...)):
+def login_phone(request: Request, tasks: BackgroundTasks, phone: str = Form(...), by_sms: str = Form("")):
     try:
         number = core.normalize_phone(phone)
     except Refus as e:
         return page(request, "login.html", 400, step="phone", error=str(e), phone=phone)
-    if msg := auth.create_login(number):
-        tasks.add_task(sms.send, number, msg)
+    with db.read() as con:
+        u = con.execute("SELECT * FROM users WHERE phone=? AND active=1", (number,)).fetchone()
+    to = number if by_sms or not u else privacy.contact(u)
+    if msg := auth.create_login(number, "@" in to):
+        tasks.add_task(mail.send if "@" in to else sms.send, to, msg)
     # Même réponse pour un numéro inconnu : on ne révèle pas qui est inscrit.
-    return page(request, "login.html", step="code", phone=number)
+    return page(request, "login.html", step="code", phone=number, by_sms=by_sms)
 
 
 @app.post("/connexion/code", response_class=HTMLResponse)
@@ -150,6 +153,67 @@ def link_use(request: Request, link: str):
 @app.post("/deconnexion")
 def logout(request: Request):
     auth.logout(request.cookies.get(COOKIE))
+    r = RedirectResponse("/connexion", 303)
+    r.delete_cookie(COOKIE)
+    return r
+
+
+# --- Mon compte ---------------------------------------------------------------
+
+@app.get("/confidentialite", response_class=HTMLResponse)
+def privacy_page(request: Request):
+    return page(request, "confidentialite.html", user=auth.user_for(request.cookies.get(COOKIE)), tab="aide")
+
+
+def render_me(request, user, error="", status=200):
+    return page(request, "moi.html", status, user=user, error=error, tab="moi",
+                pending=privacy.pending_email(user["id"]))
+
+
+@app.get("/moi", response_class=HTMLResponse)
+def my_page(request: Request, user=Depends(me)):
+    return render_me(request, user)
+
+
+@app.post("/moi/sms")
+def my_sms(user=Depends(me)):
+    privacy.keep_sms(user["id"])
+    return RedirectResponse("/", 303)
+
+
+@app.post("/moi/email")
+def my_email(request: Request, tasks: BackgroundTasks, email: str = Form(""), user=Depends(me)):
+    try:
+        to, text = privacy.ask_email(user["id"], email)
+    except Refus as e:
+        return render_me(request, user, str(e), 409)
+    tasks.add_task(mail.send, to, text)
+    return RedirectResponse("/moi", 303, background=tasks)
+
+
+@app.post("/moi/email/code")
+def my_email_code(request: Request, code: str = Form(""), user=Depends(me)):
+    try:
+        privacy.confirm_email(user["id"], code)
+    except Refus as e:
+        return render_me(request, user, str(e), 409)
+    return RedirectResponse("/moi", 303)
+
+
+@app.get("/moi/donnees")
+def my_data(user=Depends(me)):
+    return JSONResponse(privacy.export(user["id"]),
+                        headers={"Content-Disposition": 'attachment; filename="mes-donnees.json"'})
+
+
+@app.post("/moi/effacer")
+def my_erase(request: Request, user=Depends(me)):
+    try:
+        if user["is_admin"]:
+            raise Refus("Demande à un autre admin de te retirer.")
+        privacy.erase(user["id"])
+    except Refus as e:
+        return render_me(request, user, str(e), 409)
     r = RedirectResponse("/connexion", 303)
     r.delete_cookie(COOKIE)
     return r
@@ -414,12 +478,7 @@ def edit_user(uid: int, name: str, phone: str, is_admin: bool, by: int) -> None:
 def remove_user(uid: int, by: int) -> None:
     if uid == by:
         raise Refus("Tu ne peux pas te retirer toi-même.")
-    with db.write() as con:
-        c = core.current(con)
-        if c and c["phase"] != "commandee" and uid in [s["id"] for s in core.shares(con, c["id"])]:
-            raise Refus("Cette personne participe à la commande en cours.")
-        con.execute("UPDATE users SET active=0 WHERE id=?", (uid,))
-        con.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+    privacy.erase(uid)
 
 
 @app.post("/admin/utilisateur")

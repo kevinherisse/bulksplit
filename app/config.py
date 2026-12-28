@@ -23,6 +23,16 @@ OVH_SENDER = env("OVH_SENDER")
 SMS_DAILY_LIMIT = int(env("SMS_DAILY_LIMIT", "150"))
 SMS_PRICE = float(env("SMS_PRICE", "0.072"))  # euros TTC par SMS, pour l'estimation affichée
 
+MAIL_MODE = env("MAIL_MODE", "off")  # off | console | smtp
+SMTP_HOST = env("SMTP_HOST")
+SMTP_PORT = int(env("SMTP_PORT") or "465")
+SMTP_USER = env("SMTP_USER")
+SMTP_PASSWORD = env("SMTP_PASSWORD")
+MAIL_FROM = env("MAIL_FROM") or SMTP_USER
+
+RETENTION_MONTHS = int(env("RETENTION_MONTHS") or "12")
+PRIVACY_CONTACT = env("PRIVACY_CONTACT")
+
 # Lien de paiement (Page Lydia, PayPal.me...). {montant} et {reference} sont remplacés s'ils y figurent.
 PAY_URL = env("PAY_URL")
 if PAY_URL and not PAY_URL.startswith("https://"):

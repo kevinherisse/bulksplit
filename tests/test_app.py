@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import auth, config, core, db, jobs, look, main, sms, texts
+from app import auth, config, core, db, jobs, look, mail, main, privacy, sms, texts
 
 
 @pytest.fixture
@@ -18,6 +18,7 @@ def base(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "OVH_SENDER", "")
     monkeypatch.setattr(config, "SITE_NAME", "")
     monkeypatch.setattr(config, "PAY_URL", "")
+    monkeypatch.setattr(config, "MAIL_MODE", "off")
     db.init()
     for i in range(1, 31):
         main.save_user(f"Ami{i}", f"06000001{i:02d}")
@@ -610,3 +611,73 @@ def test_no_adjustment_sms_when_nothing_to_fill(base, monkeypatch):
     core.unlock(1)
     core.change_qty(1, 1, -1)
     assert len(jobs.due_messages()) == 30
+
+
+def test_email_choice(base, monkeypatch):
+    mails, texts_sent = [], []
+    monkeypatch.setattr(config, "MAIL_MODE", "console")
+    monkeypatch.setattr(mail, "send", lambda to, m: mails.append((to, m)))
+    monkeypatch.setattr(sms, "send", lambda p, m, reserve=0: texts_sent.append((p, m)))
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, auth.check_code("+33600000101", code_of("+33600000101")))
+        assert "te convient ?" in web.get("/").text
+        assert web.post("/moi/email", data={"email": "pas une adresse"}).status_code == 409
+        web.post("/moi/email", data={"email": "ami1@exemple.fr"})
+        assert q("SELECT channel FROM users WHERE id=1") == "sms"          # pas avant la vérification
+        assert web.post("/moi/email/code", data={"code": "x"}).status_code == 409
+        web.post("/moi/email/code", data={"code": re.search(r"\d{6}", mails[0][1]).group()})
+        assert q("SELECT email FROM users WHERE id=1") == "ami1@exemple.fr"
+        assert "te convient ?" not in web.get("/").text
+        messages = jobs.phase_messages(1)
+        assert [m for m in messages if "@" in m[0]][0][1].endswith(config.BASE_URL) and len(messages) == 31
+        with db.write() as con:
+            con.execute("DELETE FROM logins")
+        web.post("/connexion", data={"phone": "0600000101"})
+        assert mails[-1][0] == "ami1@exemple.fr" and "/lien/" in mails[-1][1] and not texts_sent
+        with db.write() as con:
+            con.execute("DELETE FROM logins")
+        web.post("/connexion", data={"phone": "0600000101", "by_sms": "1"})
+        assert texts_sent[0][0] == "+33600000101" and "/lien/" not in texts_sent[0][1]
+        web.post("/moi/sms")
+        assert q("SELECT email FROM users WHERE id=1") == ""
+
+
+def test_my_data_and_erasure(base):
+    take(1, 9)
+    with TestClient(main.app) as web:
+        assert "CNIL" in web.get("/confidentialite").text
+        web.cookies.set(main.COOKIE, auth.check_code("+33600000101", code_of("+33600000101")))
+        data = web.get("/moi/donnees").json()
+        assert data["telephone"] == "+33600000101" and data["commandes"][0]["produits"][0]["quantite"] == 9
+        assert web.post("/moi/effacer").status_code == 409                 # commande en cours
+        core.move_phase(1, "ouverte", 1)
+        core.move_phase(1, "ajustement", 1)
+        core.set_payment(1, 1, "cash")
+        core.move_phase(1, "paiement", 1)
+        assert "fruits à récupérer" in web.post("/moi/effacer").text
+        core.deliver(1, 1, True)
+        web.post("/moi/effacer")
+        assert auth.user_for(web.cookies.get(main.COOKIE)) is None
+    with db.read() as con:
+        dump = " ".join(str(tuple(r)) for t in ("users", "sessions", "logins", "email_codes")
+                        for r in con.execute(f"SELECT * FROM {t}"))
+        assert "+33600000101" not in dump and "Ami1'" not in dump
+        assert core.shares(con, 1)[0]["total"] == 2500                     # totaux intacts
+    main.save_user("Revenu", "0600000101")
+    assert q("SELECT name FROM users WHERE phone='+33600000101'") == "Revenu"
+
+
+def test_purge_old_campaigns(base):
+    take(1, 9)
+    core.move_phase(1, "ouverte", 1)
+    core.move_phase(1, "ajustement", 1)
+    core.set_payment(1, 1, "cash")
+    core.move_phase(1, "paiement", 1)
+    with db.write() as con:
+        con.execute("UPDATE campaigns SET phase_at=0")
+    privacy.purge()
+    assert q("SELECT COUNT(*) FROM campaigns") == 1                        # la dernière reste
+    core.new_campaign("Suivante")
+    privacy.purge()
+    assert q("SELECT COUNT(*) FROM campaigns") == 1 and q("SELECT COUNT(*) FROM orders") == 0
+    assert q("SELECT COUNT(*) FROM products") == 1 and q("SELECT COUNT(*) FROM payments") == 0

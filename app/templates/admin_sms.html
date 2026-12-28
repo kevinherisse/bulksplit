@@ -1,6 +1,7 @@
 {% extends "admin.html" %}
 {% block panel %}
 <div class="intro"><h1>SMS</h1><p>{% if links %}Ils partent au nom de <strong>{{ config.OVH_SENDER }}</strong> et peuvent contenir un lien.{% else %}Ils partent d'un numéro à 5 chiffres : OVH y interdit les liens. Avec un nom d'expéditeur validé, {lien} fonctionnera.{% endif %}
+  {% if mail_on %}<br>Les mêmes textes servent aux e-mails, avec le lien du site ajouté.{% endif %}
   {% if config.SMS_MODE != 'ovh' %}<br><strong>Mode essai : aucun SMS réel n'est envoyé.</strong>{% else %}<br>Sur 30 jours : <strong>{{ spent }} SMS, environ {{ (spent * config.SMS_PRICE * 100)|round|int|euros }}</strong>.{% endif %}</p></div>
 {% for m in messages %}<article class="card" id="{{ m.key }}"><header><h2>{{ m.title }}</h2>
   <p>{{ m.when }}</p></header>

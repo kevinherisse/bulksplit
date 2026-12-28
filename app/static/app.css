@@ -90,3 +90,7 @@ input[type=color]{width:100%;padding:.25rem;cursor:pointer}
 nav.tabs{grid-template-columns:repeat(4,auto);justify-content:stretch}nav.tabs>a{padding-inline:.375rem}
 .textarea{width:100%;font-size:1rem;line-height:1.4}.vars{display:flex;flex-wrap:wrap;gap:.375rem}
 .apercu{background:color-mix(in srgb,var(--foreground) 9%,var(--card));border-radius:1.1rem 1.1rem 1.1rem .3rem;padding:.7rem .9rem;max-width:90%}.apercu p{margin:0;overflow-wrap:anywhere;line-height:1.4}
+.foot{max-width:34rem;margin:0 auto;padding:0 1rem 2rem;text-align:center;font-size:.875rem;color:var(--muted-foreground)}.foot a,.link{text-decoration:underline}
+main:has(#live){padding-bottom:2rem}.ask-mail{border:2px solid var(--primary)}
+.prose h2{font-size:1.0625rem;font-weight:650;margin:1.25rem 0 .25rem}.prose h2:first-child{margin-top:0}.prose p{margin:.25rem 0}.prose ul{margin:.25rem 0;padding-left:1.1rem;list-style:disc}.prose li{margin:.35rem 0}
+.ask-mail form>.btn{width:100%}
