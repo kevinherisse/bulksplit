@@ -76,5 +76,5 @@ input[type=color]{width:100%;padding:.25rem;cursor:pointer}
   width:4.25rem;height:4.25rem;border-radius:50%;display:grid;place-items:center;margin-bottom:.5rem;border:1.5px solid var(--edge);
   background:conic-gradient(var(--fruit) var(--part),var(--soft) 0);
   box-shadow:0 3px 0 -1px var(--soft),0 4px 0 0 var(--edge),0 7px 0 -1px var(--soft),0 8px 0 0 var(--edge)}
-.full span{width:2.6rem;height:2.6rem;border-radius:50%;background:var(--card);display:grid;place-content:center;text-align:center;font-size:1.05rem;line-height:1;font-variant-numeric:tabular-nums}
-.full small{display:block;font-size:.7rem;line-height:1.35;font-weight:500;max-width:2.4rem;overflow:hidden;text-overflow:ellipsis}
+.full span{width:2.6rem;height:2.6rem;border-radius:50%;background:var(--card);display:flex;align-items:center;justify-content:center;gap:.1rem;font-size:1.05rem;line-height:1;font-variant-numeric:tabular-nums}
+.full small{font-size:1rem;line-height:1.2}
