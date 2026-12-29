@@ -3,32 +3,77 @@ if (/[?&]fait=1/.test(location.search))       // le message « enregistré » ne
 // Sans JavaScript tout marche quand même ; ici on évite juste de recharger la page.
 const live = document.getElementById('live');
 let shown = '', seq = 0, busy = 0, hold = 0;
+let saving = Promise.resolve();   // la dernière quantité écrite à la main, tant qu'elle n'est pas enregistrée
+let press = null, lift;           // un doigt est posé : on ne redessine pas sous lui, l'appui serait perdu
+addEventListener('pointerdown', () => { lift?.(); press = new Promise(r => { lift = r; setTimeout(r, 1500); }); });
+for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => setTimeout(() => { lift?.(); press = null; }));
+const typing = () => { const e = document.activeElement; return e?.matches('.typed input') ? e : null; };
+
+// Le produit touché, sinon le premier visible, ne bouge pas d'un pixel quand la page est redessinée.
+let touched = '';
+addEventListener('pointerdown', e => { touched = e.target.closest?.('.prod')?.id || ''; });
+function still(draw) {
+  const seen = el => { const r = el?.getBoundingClientRect(); return r && r.bottom > 64 && r.top < innerHeight; };
+  const el = [document.getElementById(touched), document.activeElement?.closest('.prod'), ...live.querySelectorAll('.prod')].find(seen);
+  const id = el?.id, top = el?.getBoundingClientRect().top;
+  draw();
+  const moved = id && document.getElementById(id) ? document.getElementById(id).getBoundingClientRect().top - top : 0;
+  if (Math.abs(moved) > 1) scrollBy({top: moved, behavior: 'instant'});
+}
+
+// Quelqu'un écrit dans un champ : on met à jour tout ce qui l'entoure, sans toucher à ce champ.
+function around(html, field) {
+  const next = document.createElement('template');
+  next.innerHTML = html;
+  document.getElementById('avis')?.remove();
+  for (const el of next.content.querySelectorAll('.prod, #ma-part, #total, #avis')) {
+    const old = document.getElementById(el.id);
+    if (old) { if (!old.contains(field)) old.replaceWith(el); }
+    else if (el.id === 'avis') live.prepend(el);
+    else live.append(el);
+  }
+  shown = '';                     // tout sera redessiné quand il aura fini
+}
 
 async function show(res, n) {
   if (res.redirected || !(res.ok || res.status === 409)) return location.reload();
   const html = await res.text();
+  if (press) await press;
   if (n !== seq) return;            // une réponse plus récente est déjà affichée
+  const field = typing();
+  if (!field && html === shown) return;       // rien de neuf : on ne redessine pas
+  hold = html.includes('id="avis"') ? Date.now() + 5000 : 0;
+  if (field) return still(() => around(html, field));
   const focus = document.activeElement?.getAttribute('aria-label');
-  if (html === shown) return;       // rien de neuf : on ne redessine pas
   shown = html;
   const open = live.querySelector('#autres')?.open;
-  live.innerHTML = html;
+  still(() => { live.innerHTML = html; });
   if (open && live.querySelector('#autres')) live.querySelector('#autres').open = true;
-  if (focus) live.querySelector(`[aria-label="${CSS.escape(focus)}"]`)?.focus();
-  hold = res.status === 409 ? Date.now() + 5000 : 0;
+  if (focus) live.querySelector(`[aria-label="${CSS.escape(focus)}"]`)?.focus({preventScroll: true});
 }
 
 if (live) {
   live.addEventListener('submit', async e => {
     e.preventDefault();
-    const data = new URLSearchParams(new FormData(e.target, e.submitter));
-    const n = ++seq; busy++;
-    try { await show(await fetch(e.target.action, {method: 'POST', body: data, headers: {'X-Live': '1'}}), n); }
-    catch { alert('Pas de réseau. Réessaie dans un instant.'); }
+    const field = e.target.elements.qty;     // absent quand on appuie sur + ou −
+    const send = {method: 'POST', body: new URLSearchParams(new FormData(e.target, e.submitter)), headers: {'X-Live': '1'}};
+    const n = ++seq, reply = saving.then(() => fetch(e.target.action, send)); busy++;
+    if (field) { shown = ''; saving = reply.catch(() => {}); }
+    try { await show(await reply, n); }
+    catch { if (field) field.value = field.defaultValue; alert('Pas de réseau. Réessaie dans un instant.'); }
     finally { busy--; }
   });
+  live.addEventListener('focusin', e => { if (e.target.matches('.typed input')) e.target.select(); });
+  live.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.typed input')) { e.preventDefault(); e.target.blur(); } });
+  // Enregistré dès qu'on quitte le champ. Vidé sans rien écrire : on remet la quantité d'avant.
+  live.addEventListener('focusout', e => {
+    const i = e.target;
+    if (!i.isConnected || !i.matches('.typed input')) return;
+    if (!i.value.trim()) i.value = i.defaultValue;
+    if (i.value !== i.defaultValue) i.form.requestSubmit(); else refresh();
+  });
   const refresh = async () => {
-    if (busy || document.hidden || Date.now() < hold) return;
+    if (busy || typing() || document.hidden || Date.now() < hold) return;
     const n = ++seq;
     try { await show(await fetch('/vue?c=' + (live.dataset.c || 0)), n); } catch { /* prochain essai dans 3 s */ }
   };
@@ -118,3 +163,15 @@ if (sends) sends.addEventListener('click', e => {
 });
 // On arrive directement au bon endroit ; le défilement doux ne sert qu'ensuite, quand on touche un lien.
 addEventListener('load',()=>setTimeout(()=>document.documentElement.classList.add('ready'),300));
+// Menu du téléphone : se ferme en touchant à côté, avec Échap, en choisissant une page, ou au retour en arrière.
+const volet = document.querySelector('.volet');
+if (volet) {
+  addEventListener('keydown', e => { if (e.key === 'Escape' && volet.open) { volet.open = false; volet.firstElementChild.focus(); } });
+  addEventListener('click', e => {
+    if (!volet.open) return;
+    const inside = volet.contains(e.target);
+    if (!inside) { e.preventDefault(); e.stopPropagation(); }      // l'appui à côté referme, sans rien déclencher dessous
+    if (!inside || e.target.closest('a')) volet.open = false;
+  }, true);
+  addEventListener('pageshow', () => { volet.open = false; });
+}

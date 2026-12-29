@@ -1,30 +1,34 @@
-{# Un produit sur une ligne courte. Les quantités sont en pas : le filtre qte les écrit en unités, en grammes ou en litres. #}
+{# Un produit. Les quantités sont en pas : le filtre qte les écrit en unités, en grammes ou en litres.
+   Règle : appuyer sur + ou − ne déplace rien. Chaque élément qui peut apparaître a sa place réservée. #}
+{% set q = p.mine|champ(p) %}
+{% set act %}{% if p.undo %}<form method="post" action="/annuler" class="act"><input type="hidden" name="product" value="{{ p.id }}">
+      <strong class="qty">{{ p.mine|qte(p) if p.mine else '0 ' ~ q.unit }}</strong><button class="btn" data-variant="outline">Annuler</button></form>
+    {% elif p.locked or closed %}<p class="act"><strong class="qty">{{ p.mine|qte(p) if p.mine else '0 ' ~ q.unit }}</strong></p>
+    {% else %}<form id="q{{ p.id }}" method="post" action="/quantite" hidden><input type="hidden" name="product" value="{{ p.id }}"></form>
+    <form method="post" action="/ajuster" class="act stepper"><input type="hidden" name="product" value="{{ p.id }}">
+      <button class="btn" data-variant="outline" name="delta" value="-1" aria-label="Retirer {{ 1|qte(p) }} de {{ p.name }}" {% if not p.mine %}disabled{% endif %}>−</button>
+      <label class="typed"><input name="qty" form="q{{ p.id }}" value="{{ q.n if p.mine }}" placeholder="0" inputmode="{{ 'decimal' if q.comma else 'numeric' }}" enterkeyhint="done" autocomplete="off" maxlength="9" aria-label="Quantité de {{ p.name }}, en {{ q.unit }}"><small>{{ q.unit }}</small></label>
+      <button class="btn" name="delta" value="1" aria-label="Ajouter {{ 1|qte(p) }} de {{ p.name }}">+</button>
+    </form>{% endif %}{% endset %}
 <article id="produit-{{ p.id }}" class="prod {% if p.locked %}locked{% endif %}" style="--fruit:{{ p.color }}">
   <div class="line">
     {% include "_thumb.html" %}
     <h3>{{ p.name }}</h3>
     <p class="price"><strong>{{ p.unit_price|euros }} / {{ p.unit }}</strong>{% if p.formats|length > 1 %} <span>au maximum</span>{% endif %}</p>
-    {% if p.locked or closed %}<strong class="qty">{{ p.mine|qte(p) }}</strong>
-    {% else %}<form method="post" action="/ajuster" class="stepper"><input type="hidden" name="product" value="{{ p.id }}">
-      {% if p.mine %}<button class="btn" data-variant="outline" name="delta" value="-1" aria-label="Retirer {{ 1|qte(p) }} de {{ p.name }}">−</button>
-      <strong class="qty">{{ (p.mine|mesure(p))[0] }} <small>{{ (p.mine|mesure(p))[1] }}</small></strong>{% endif %}
-      <button class="btn" name="delta" value="1" aria-label="Ajouter {{ 1|qte(p) }} de {{ p.name }}">+</button>
-    </form>{% endif %}
+    {% if not p.shared %}{{ act }}{% endif %}
   </div>
-  {% if p.shared %}<div class="fill">
-    <div class="crates" role="img" aria-label="{{ p.total|qte(p) }} sur {{ p.target|qte(p) }}, dont {{ p.mine|qte(p) }} pour toi">
-      {% if p.full %}<span class="boxes">{% for _ in range(p.full) %}<span class="pile"><i></i><i></i><i></i></span>{% endfor %}</span>{% endif %}
-      {% if p.rest or not p.full or p.again %}{% if p.size <= 60 %}<div class="crate">
-        {%- for i in range(p.size) %}<i class="{{ 'me' if i < p.rest_mine else 'in' if i < p.rest else '' }}"></i>{% endfor -%}
-      </div>{% else %}<progress max="{{ p.size }}" value="{{ p.rest }}">{{ p.rest }}</progress>{% endif %}{% endif %}
-    </div>
-    <strong class="count">{{ progress(p.total, p.target, p) }}</strong>
-  </div>{% endif %}
-  {% if p.shared or p.formats|length > 1 %}<p class="sizes">{{ lots(p) }}{% if p.step != p.base %}, à prendre par {{ 1|qte(p) }}{% endif %}</p>{% endif %}
+  {% if p.shared %}<div class="fill" role="img" aria-label="{{ p.total|qte(p) }} sur {{ p.target|qte(p) }}, dont {{ p.mine|qte(p) }} pour toi">
+    {% if p.size <= 60 %}<div class="crate">
+      {%- for i in range(p.size) %}<i class="{{ 'me' if i < p.rest_mine else 'in' if i < p.rest else '' }}"></i>{% endfor -%}
+    </div>{% else %}<progress max="{{ p.size }}" value="{{ p.rest }}">{{ p.rest }}</progress>{% endif %}
+    <span class="pile{{ ' none' if not p.full }}"><i></i><i></i><i></i></span><b>{% if p.full > 1 %}×{{ p.full }}{% endif %}</b>
+  </div>
+  <div class="take"><p><strong class="count">{{ progress(p.total, p.target, p) }}</strong><span class="sizes">{{ lots(p) }}{% if p.step != p.base %}, par {{ 1|qte(p) }}{% endif %}</span></p>
+    {{ act }}</div>
+  {% elif p.formats|length > 1 %}<p class="sizes">{{ lots(p) }}{% if p.step != p.base %}, par {{ 1|qte(p) }}{% endif %}</p>{% endif %}
   {% if p.note %}<p class="note">{{ p.note }}</p>{% endif %}
-  {% if p.locked %}<p class="state"><span class="badge ok">complet</span></p>
-  {% elif c.phase == 'ajustement' and p.total and not p.ok %}<p class="state"><strong>Il manque {{ p.missing|qte(p) }}</strong>{% if p.excess < p.total %}, ou {{ p.excess|qte(p) }} de trop{% endif %}</p>{% endif %}
-  {% if p.total and p.ok and c.phase == 'ajustement' %}<p class="plan">{% for k, n in p.crates %}{{ n }} × {{ k|qte(p) }}{{ ' + ' if not loop.last }}{% endfor %} = {{ p.cost|euros }}{% if not p.locked and c.phase == 'ajustement' %}. Vous pouvez encore ajuster.{% endif %}</p>{% endif %}
-  {% if p.undo %}<form method="post" action="/annuler" class="undo"><input type="hidden" name="product" value="{{ p.id }}">
-    <span>Lot complété !</span><button class="btn" data-variant="outline" data-size="sm">Annuler</button></form>{% endif %}
+  {% if c.phase == 'ajustement' %}{% set plan %}{% for k, n in p.crates %}{{ n }} × {{ k|qte(p) }}{{ ' + ' if not loop.last }}{% endfor %} = {{ p.cost|euros }}{% endset %}
+  <p class="state">{% if p.undo %}<strong>Lot complété !</strong> {{ plan }}{% elif p.locked %}<span class="badge ok">complet</span> {{ plan }}
+    {% elif not p.total %}Personne n'en a pris.{% elif p.ok %}{{ plan }}. Vous pouvez encore ajuster.
+    {% else %}<strong>Il manque {{ p.missing|qte(p) }}</strong>{% if p.excess < p.total %}, ou {{ p.excess|qte(p) }} de trop{% endif %}{% endif %}</p>{% endif %}
 </article>

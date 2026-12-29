@@ -126,7 +126,7 @@ Pas d'étape de construction ni de framework JavaScript.
 | `app/privacy.py`, `app/policy.py` | données personnelles |
 | `app/main.py` | pages et formulaires |
 
-Chaque appui sur + ou − est une transaction SQLite `BEGIN IMMEDIATE`, qui relit le total avant
+Chaque appui sur + ou −, comme chaque quantité écrite à la main, est une transaction SQLite `BEGIN IMMEDIATE`, qui relit le total avant
 d'écrire. Un test lance 30 personnes à la fois sur une seule place restante.
 
 Les idées et corrections sont bienvenues, par ticket ou pull request. Ajoute un test quand tu changes une règle.

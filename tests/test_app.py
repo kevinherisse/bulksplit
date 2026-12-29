@@ -405,7 +405,7 @@ def test_lots_wording_and_piles(base):
     with TestClient(main.app) as web:
         web.cookies.set(main.COOKIE, auth.open_session(1))
         html = web.get("/").text
-        assert html.count('class="pile"') == 2 and html.count('class="me"') == 5 and "Lot de 9 kg" in html
+        assert "<b>×2</b>" in html and html.count('class="me"') == 5 and "Lot de 9 kg" in html
         assert "aisse" not in html
     f = lambda sizes, step, unit="kg": core.lots({"formats": [(k, 1) for k in sizes], "unit": unit, **dict(zip(("step", "base", "sub"), step))})
     assert f([2, 6, 9], (500, 1000, "g")) == "Lots de 2, 6 ou 9 kg" and f([1], (450, 900, "g"), "lot") == "Lot de 900 g"
@@ -462,7 +462,7 @@ def test_displayed_price_is_a_ceiling(base):
         crates, singles = html.split("À l&#39;unité</h2>")
         assert "À partager</h2>" in crates and "Citrons" in crates and "Olives" not in crates
         assert "Olives" in singles and "Pots" in singles and 'class="crate"' not in singles
-        assert "Retirer 1 pot" not in singles and "Ajouter 1 pot" in singles        # rien à retirer à zéro
+        assert re.search(r'aria-label="Retirer 1 pot de Pots" disabled', singles) and "Ajouter 1 pot" in singles   # rien à retirer à zéro
     for sizes in ({2: 900, 6: 2300, 9: 2800}, {1: 800, 4: 1800}, {5: 1800, 10: 3200}, {9: 2400}, {2: 1800, 6: 5200, 10: 7800}):
         for total in range(1, 80):
             assert core.fill(sizes, total)["cost"] <= core.unit_price(sizes) * total
@@ -530,7 +530,7 @@ def test_todo_total_and_pickup(base):
         web.cookies.set(main.COOKIE, admin_session())
         uid = q("SELECT id FROM users WHERE is_admin=1")
         core.move_phase(1, "ouverte", 1)
-        assert "Un lot à compléter" in web.get("/").text and "totalbar" not in web.get("/").text
+        assert "Un lot à compléter" in web.get("/").text and "0,00 €</strong></a>" in web.get("/").text
         html = web.post("/ajuster", data={"product": 1, "delta": 1}).text
         assert "Tout tombe juste" in html and "Lot complété" in html and "totalbar" in html
         assert "Un lot à compléter" in web.post("/annuler", data={"product": 1}).text
@@ -1123,7 +1123,7 @@ def test_next_lot_is_shown_while_open(base):
         assert "compte rond" not in html and "1 × 9 kg" not in html and "Ajouter 1 kg" in html
         core.move_phase(1, "ouverte", 1)                                          # verrouillé : plus de lot vide
         html = web.get("/").text
-        assert 'class="crate"' not in html and "9/9 kg" in html and "complet</span>" in html and "1 × 9 kg" in html
+        assert html.count('class="me"') == 9 and 'class="pile none"' in html and "9/9 kg" in html and "complet</span>" in html and "1 × 9 kg" in html
         core.unlock(1)
         assert "9/18 kg" in web.get("/").text
 
@@ -1274,3 +1274,112 @@ def test_group_link_moves_to_its_campaign(base):
     db.init()
     db.init()
     assert invite.token(1) == "ancien-lien" and q("SELECT COUNT(*) FROM settings WHERE key='join_token'") == 0
+
+
+def test_typed_quantity(base):
+    G = {"name": "Oranges", "unit": "kg", "step": 500, "base": 1000, "sub": "g"}
+    P = {"name": "Papayes", "unit": "lot", "step": 450, "base": 900, "sub": "g"}
+    H = {"name": "Huile", "unit": "L", "step": 500, "base": 1000, "sub": "ml"}
+    C = {"name": "Confiture", "unit": "pot", "step": 100, "base": 100, "sub": ""}
+    D = {"name": "Pain", "unit": "paquet", "step": 50, "base": 100, "sub": ""}
+    # L'unité du champ ne change jamais, et ce qu'il montre se relit à l'identique.
+    assert [core.field(3, p) for p in (G, P, H, C, D)] == [
+        {"n": "1,5", "unit": "kg", "comma": True}, {"n": "1350", "unit": "g", "comma": False},
+        {"n": "1,5", "unit": "L", "comma": True}, {"n": "3", "unit": "pot", "comma": False},
+        {"n": "1,5", "unit": "paquet", "comma": True}]
+    for p in (G, P, H, C, D):
+        assert all(core.parse_qty(core.field(n, p)["n"], p) == (n, True) for n in range(150 // (1 if p in (G, H) else 2)))
+    for typed, p, n in (("1,5", G, (3, True)), ("1.5", G, (3, True)), (" 2 ", G, (4, True)), ("1,3", G, (3, False)), ("1,2", G, (2, False)),
+                        ("0,1", G, (1, False)), ("0", G, (0, True)), ("0,0", G, (0, True)), ("2,", G, (4, True)), ("900", P, (2, True)),
+                        ("1000", P, (2, False)), ("1,5", C, (2, False)), ("0,5", D, (1, True)), ("99", G, (198, True))):
+        assert core.parse_qty(typed, p) == n, typed
+    for typed in ("abc", "-1", "1,5,2", "1e3", ",5", "²"):
+        with pytest.raises(core.Refus, match="écris juste un nombre, en kg"):
+            core.parse_qty(typed, G)
+    with pytest.raises(core.Refus, match="Pour 500 g, écris 0,5"):
+        core.parse_qty("500", G)
+    with pytest.raises(core.Refus, match="Au plus 99 pot"):
+        core.parse_qty("9999999", C)
+
+
+def test_typed_quantity_on_the_page(base):
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, auth.open_session(1))
+        html = web.get("/").text
+        assert 'aria-label="Quantité de Oranges, en kg"' in html and 'placeholder="0"' in html
+        put = lambda v, live=True: web.post("/quantite", data={"product": 1, "qty": v}, headers={"x-live": "1"} if live else {})
+        r = put("4")
+        assert r.status_code == 200 and 'value="4"' in r.text and 'id="avis"' not in r.text and "<html" not in r.text
+        assert "<html" in put("5", live=False).text and q("SELECT qty FROM orders") == 5
+        put("")                                                                  # champ vidé : rien ne change
+        assert q("SELECT qty FROM orders") == 5
+        r = put("2,4")
+        assert "arrondi à 2 kg, car ça ne se partage pas" in r.text and q("SELECT qty FROM orders") == 2
+        r = put("<b>")
+        assert r.status_code == 409 and "écris juste un nombre" in r.text and q("SELECT qty FROM orders") == 2
+        assert put("0").status_code == 200 and q("SELECT qty FROM orders") == 0
+        assert web.post("/quantite", data={"product": 1, "qty": "3"}, headers={"origin": "https://mechant.example"}).status_code == 403
+        assert web.post("/quantite", data={"product": 99, "qty": "3"}).status_code == 409
+
+
+def test_typed_quantity_stops_at_a_full_lot(base):
+    """Écrire un nombre revient à appuyer plusieurs fois : on ne saute jamais par-dessus un lot complet."""
+    take(1, 4)
+    take(2, 3)
+    assert core.set_qty(1, 1, "20") == "" and core.set_qty(1, 1, "4") == ""       # commandes ouvertes : rien ne se verrouille
+    assert q("SELECT locked FROM products") == 0
+    core.move_phase(1, "ouverte", 1)
+    assert core.set_qty(2, 1, "4") == "" and q("SELECT locked FROM products") == 0
+    assert "complet avec 5 kg pour toi" in core.set_qty(1, 1, "12")
+    assert (q("SELECT qty FROM orders WHERE user_id=1"), q("SELECT locked FROM products")) == (5, 1)
+    with pytest.raises(core.Refus, match="déjà complet"):
+        core.set_qty(2, 1, "0")
+    core.undo(1, 1)                                                              # « Annuler » rend la quantité d'avant
+    assert (q("SELECT qty FROM orders WHERE user_id=1"), q("SELECT locked FROM products")) == (4, 0)
+    assert core.set_qty(1, 1, "5") == "" and q("SELECT locked FROM products") == 1    # pile le compte : rien à expliquer
+    core.unlock(1)
+    assert core.set_qty(1, 1, "5") == "" and q("SELECT locked FROM products") == 0    # même nombre : rien ne bouge
+
+
+def test_typed_quantities_at_the_same_time(base):
+    take(1, 1)
+    core.move_phase(1, "ouverte", 1)
+    errors = together([(core.set_qty, (u, 1, "2")) for u in range(2, 31)])
+    assert all(isinstance(e, core.Refus) for e in errors)
+    assert q("SELECT SUM(qty) FROM orders") == 9 and q("SELECT locked FROM products") == 1
+
+
+def test_nothing_moves_when_tapping(base):
+    """Le bloc d'un produit garde les mêmes éléments, qu'on ait pris zéro, un peu ou un lot entier."""
+    def shape(html):
+        html = html[html.index('<article id="produit-1"'):]
+        return re.findall(r"<(/?[a-z]+)", html[:html.index("</article>")])
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, auth.open_session(1))
+        shapes = []
+        for n in ("0", "1", "9", "20"):
+            shapes.append(shape(web.post("/quantite", data={"product": 1, "qty": n}).text))
+        assert shapes[0] == shapes[1] == shapes[2] == shapes[3] and shapes[0].count("button") == 2
+        for part in ("totalbar", 'id="ma-part"', "Rien pour l'instant"):
+            assert part in web.post("/quantite", data={"product": 1, "qty": "0"}).text
+
+
+def test_pickup_place(base):
+    take(1, 9)
+    with TestClient(main.app) as web, TestClient(main.app) as boss:
+        web.cookies.set(main.COOKIE, auth.open_session(1))
+        boss.cookies.set(main.COOKIE, admin_session())
+        assert 'class="where"' not in web.get("/").text
+        boss.post("/admin/commande", data={"cid": 1, "name": "T", "pickup": "2099-02-01", "place": " 3 rue <b>des\nLilas "})
+        html = web.get("/").text
+        assert "Retrait le" in html and "3 rue &lt;b&gt;des Lilas" in html and 'value="3 rue &lt;b&gt;des Lilas"' in boss.get("/admin?c=1").text
+        assert "3 rue &lt;b&gt;des Lilas" in boss.get("/admin/nouvelle").text                # proposée pour la suivante
+        core.edit_campaign(1, "T", {}, place="3 rue des Lilas")
+        assert "Retrait</strong><span>3 rue des Lilas" in web.get("/").text                  # adresse sans date
+        with db.read() as con:
+            c = con.execute("SELECT * FROM campaigns").fetchone()
+        assert " Adresse : 3 rue des Lilas. " in iphone._write("commandee", c, "Léa", "L", 0)
+        assert "Adresse" not in iphone._write("commandee", {**c, "place": ""}, "Léa", "L", 0)
+        assert "Adresse : 3 rue des Lilas." in invite.share_text({**c, "phase": "commandee"})
+        core.edit_campaign(1, "T", {})                                                       # non précisée : gardée
+        assert q("SELECT place FROM campaigns") == "3 rue des Lilas"

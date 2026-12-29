@@ -25,14 +25,15 @@ KINDS = {
     "rappel": ("paiement", "Paiement : relancer",
                "Salut {prenom}, petit rappel : il me manque ton avance de {montant} pour passer la commande. {lien}"),
     "commandee": ("commandee", "Commande passée",
-                  "Salut {prenom} ! La commande est passée.[ Retrait prévu le {retrait}.] Le détail de ta part : {lien}"),
+                  "Salut {prenom} ! La commande est passée.[ Retrait prévu le {retrait}.][ Adresse : {adresse}.] Le détail de ta part : {lien}"),
     "retrait": ("commandee", "Retrait : fruits à récupérer",
-                "Salut {prenom}, tes fruits t'attendent encore ! On s'organise pour que tu les récupères ?")}
+                "Salut {prenom}, tes fruits t'attendent encore ![ Adresse : {adresse}.] On s'organise pour que tu les récupères ?")}
 AFTER = {"relance": "ouverte", "rappel": "paiement"}     # relance : seulement après le premier message
 AGAIN = {"relance", "rappel", "retrait"}                 # peut repartir, une fois par jour au plus
 PAUSE = 20 * 3600
 VARS = {"prenom": "prénom", "campagne": "nom de la campagne", "lien": "son lien personnel",
-        "date": "fin de l'étape", "montant": "somme à avancer", "retrait": "date de retrait"}
+        "date": "fin de l'étape", "montant": "somme à avancer", "retrait": "date de retrait",
+        "adresse": "adresse de retrait"}
 TEST, NOTHING = "Essai : à moi seulement", "Rien à envoyer pour l'instant"
 
 
@@ -105,7 +106,7 @@ def fill(text: str, values: dict) -> str:
 def _write(kind: str, c, name: str, link: str, cents: int) -> str:
     return fill(text(kind), {
         "prenom": name.split()[0][:20], "campagne": f"«\u00a0{c['name']}\u00a0»", "lien": link,
-        "date": core.fr(core.window(c)[1]), "retrait": core.fr(c["pickup"]),
+        "date": core.fr(core.window(c)[1]), "retrait": core.fr(c["pickup"]), "adresse": c["place"],
         "montant": f"{cents // 100},{cents % 100:02d} €" if cents else ""})
 
 
@@ -200,7 +201,7 @@ def ask(me, campaign: str, step: str) -> dict:
     if test:
         if not kind or not me["phone"]:
             raise core.Refus("Ajoute d'abord ton propre numéro dans « Utilisateurs ».")
-        fake = {k: "" for k in core.DATES} | {"name": "Essai", "phase": KINDS[kind][0], "pickup": core.today()}
+        fake = {k: "" for k in core.DATES} | {"name": "Essai", "phase": KINDS[kind][0], "pickup": core.today(), "place": "12 rue de l'Essai"}
         return {"resume": "1 SMS d'essai, à toi seulement.", "messages": [
             {"id": "essai", "numero": me["phone"], "texte": _write(kind, fake, me["name"], config.BASE_URL, 1234)}]}
     out = [{"id": f"{c['id']}-{kind}-{u['id']}", "nom": u["name"], "numero": u["phone"], "texte": _write(

@@ -1,4 +1,5 @@
-{% if error %}<div class="alert notice" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div>{% endif %}
+{% if error %}<div id="avis" class="alert notice" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div>
+{% elif notice %}<div id="avis" class="alert notice" role="status"><strong>{{ notice }}</strong></div>{% endif %}
 {% if not c %}
 <div class="intro"><h1>Rien en cours</h1><p>La prochaine commande s'affichera ici{% if user.is_admin %}. <a href="/admin">En ouvrir une</a>{% endif %}.</p></div>
 {% else %}
@@ -6,11 +7,12 @@
   {% if several %}<a class="back" href="/">Toutes tes commandes</a>{% endif %}
   {% if config.SITE_NAME or several %}<h1>{{ titre(c) }}</h1>{% endif %}
   {% include "_steps.html" %}
-  <p>{% if c.phase == 'ouverte' %}Choisis tes quantités avec + et −, c'est enregistré tout seul. On complétera les lots ensemble à l'étape suivante.
-  {% elif c.phase == 'ajustement' %}Ajoute ou retire pour compléter chaque lot. Dès qu'il est complet, il se verrouille.
+  <p>{% if c.phase == 'ouverte' %}Écris ta quantité ou utilise + et −, c'est enregistré tout seul. On complétera les lots ensemble à l'étape suivante.
+  {% elif c.phase == 'ajustement' %}Change ta quantité pour compléter chaque lot. Dès qu'il est complet, il se verrouille.
   {% elif c.phase == 'paiement' %}Les lots sont complets !
   {% else %}La commande est passée. Voici ce qui t'attend.{% endif %}
-  {% set closed = closed_reason(c) %}{% if closed and c.phase in ('ouverte','ajustement') %}<strong>{{ closed }}</strong>{% elif window(c)[1] %}<strong>Jusqu'au {{ window(c)[1]|jour }}.</strong>{% endif %}{% if c.pickup|jour %} Retrait prévu le {{ c.pickup|jour }}.{% endif %}</p>
+  {% set closed = closed_reason(c) %}{% if closed and c.phase in ('ouverte','ajustement') %}<strong>{{ closed }}</strong>{% elif window(c)[1] %}<strong>Jusqu'au {{ window(c)[1]|jour }}.</strong>{% endif %}</p>
+  {% if c.pickup|jour or c.place %}<p class="where"><strong>Retrait{% if c.pickup|jour %} le {{ c.pickup|jour }}{% endif %}</strong>{% if c.place %}<span>{{ c.place }}</span>{% endif %}</p>{% endif %}
 </div>
 
 {% if c.phase == 'ajustement' and not closed %}
@@ -32,13 +34,13 @@
 {% else %}<p class="muted">Les produits arrivent bientôt.</p>{% endfor %}
 {% endif %}
 
-{% if mine %}
+{% set open = c.phase in ('ouverte','ajustement') %}{% if mine or open %}
 <article class="card mine" id="ma-part">
-  <header><h2>Ta part</h2>{% if c.phase in ('ouverte','ajustement') %}<p>C'est enregistré, rien d'autre à faire. Le total est une estimation, au meilleur prix pour la quantité du groupe. Il sera fixé quand les lots seront complets.</p>{% endif %}</header>
+  <header><h2>Ta part</h2>{% if open %}<p>{% if mine %}C'est enregistré, rien d'autre à faire. {% endif %}Le total est une estimation, au meilleur prix pour la quantité du groupe. Il sera fixé quand les lots seront complets.</p>{% endif %}</header>
   <section>
-    <ul class="lines">{% for l in mine.lines %}<li><span>{{ l.name }}, {{ l.qty|qte(l) }}{% if l.note %}<small class="note">{{ l.note }}</small>{% endif %}</span><span>{{ l.cents|euros }}</span></li>{% endfor %}
+    {% if mine %}<ul class="lines">{% for l in mine.lines %}<li><span>{{ l.name }}, {{ l.qty|qte(l) }}{% if l.note %}<small class="note">{{ l.note }}</small>{% endif %}</span><span>{{ l.cents|euros }}</span></li>{% endfor %}
       {% if mine.shipping %}<li><span>Frais de port</span><span>{{ mine.shipping|euros }}</span></li>{% endif %}
-      <li class="sum"><span>Total</span><span>{{ mine.total|euros }}</span></li></ul>
+      <li class="sum"><span>Total</span><span>{{ mine.total|euros }}</span></li></ul>{% else %}<p class="muted">Rien pour l'instant.</p>{% endif %}
     {% if c.phase in ('paiement','commandee') %}
       {% if mine.method %}<p class="badge ok">Avance reçue, merci !</p>
       {% elif mine.announced %}
@@ -70,6 +72,6 @@
     {% endif %}
   </section>
 </article>
-{% if c.phase in ('ouverte','ajustement') %}<a class="totalbar" href="#ma-part"><span>Ta part <small>estimation</small></span><strong>{{ mine.total|euros }}</strong></a>{% endif %}
+{% if open %}<a class="totalbar" id="total" href="#ma-part"><span>Ta part <small>estimation</small></span><strong>{{ (mine.total if mine else 0)|euros }}</strong></a>{% endif %}
 {% elif c.phase in ('paiement','commandee') %}<p class="muted">Tu n'as rien pris sur cette commande.</p>{% endif %}
 {% endif %}

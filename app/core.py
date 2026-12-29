@@ -129,6 +129,8 @@ def formats(con, pid: int) -> dict[int, int]:
 
 WHOLE = (100, 100, "")                 # pas d'une unité entière : (pas, base, sous-unité)
 BIG = {"g": "kg", "ml": "L"}
+BIG_NAMES = {"g": ("kg", "kilo", "kilos"), "ml": ("l", "litre", "litres")}
+MOST = 99                              # au plus, par personne et par produit : 99 kg, 99 paquets…
 
 
 def _decimal(n: int, base: int) -> str:
@@ -147,6 +149,34 @@ def measure(n: int, p) -> tuple[str, str]:
 
 def amount(n: int, p) -> str:
     return " ".join(measure(n, p))
+
+
+def scale(p) -> tuple[str, int]:
+    """Unité du champ de saisie, toujours la même pour un produit : « kg » (1000 g), « g » (1) ou « pot » (100 centièmes)."""
+    if not p["sub"]:
+        return p["unit"], 100
+    return (BIG[p["sub"]], 1000) if p["unit"].strip().lower() in BIG_NAMES[p["sub"]] else (p["sub"], 1)
+
+
+def field(n: int, p) -> dict:
+    """Ce que montre le champ : le nombre, son unité, et s'il faut une virgule au clavier."""
+    unit, per = scale(p)
+    return {"n": _decimal(n * p["step"], per) if per > 1 else str(n * p["step"]), "unit": unit, "comma": p["step"] % per > 0}
+
+
+def parse_qty(typed: str, p) -> tuple[int, bool]:
+    """« 1,5 » en nombre de pas, au plus proche et jamais zéro par arrondi. Dit aussi si ça tombait juste."""
+    unit, per = scale(p)
+    found = re.fullmatch(r"(\d{1,7})(?:[.,](\d{0,3})\d*)?", re.sub(r"\s", "", typed))
+    if not found:
+        raise Refus(f"{p['name']} : écris juste un nombre, en {unit}." + (" Exemple : 1,5." if p["step"] % per else ""))
+    parts = int(found[1] + (found[2] or "").ljust(3, "0")) * per          # en millièmes de g, de ml ou de centième
+    if parts > MOST * p["base"] * 1000:
+        hint = f"Pour {found[1]} {p['sub']}, écris {_decimal(int(found[1]), 1000)}." if per == 1000 else f"Au plus {amount(MOST * p['base'] // p['step'], p)}."
+        raise Refus(f"{p['name']} : {found[0]} {unit}, c'est trop. {hint}")
+    step = p["step"] * 1000
+    n = (2 * parts + step) // (2 * step)
+    return (max(1, n) if parts else 0), n * step == parts
 
 
 def progress(n: int, goal: int, p) -> str:
@@ -177,7 +207,7 @@ def parse_step(unit: str, number: str, sub: str, weight: str) -> tuple[int, int,
         raise Refus("Choisis une part en g, en ml ou en unités.")
     if not re.fullmatch(r"\d{1,6}", number) or not int(number):
         raise Refus(f"La part minimale doit être un nombre entier de {sub}.")
-    if unit.strip().lower() in {"g": ("kg", "kilo", "kilos"), "ml": ("l", "litre", "litres")}[sub]:
+    if unit.strip().lower() in BIG_NAMES[sub]:
         weight = "1000"
     if not re.fullmatch(r"\d{1,6}", weight) or not int(weight):
         raise Refus(f"Indique combien de {sub} contient 1 {unit.strip()}.")
@@ -244,10 +274,11 @@ def _total(con, pid):
                        (pid,)).fetchone()[0]
 
 
-def change_qty(user_id: int, product_id: int, delta: int) -> None:
-    """Ajoute ou retire un pas (une unité, un demi-paquet…). En ajustement, une caisse pleine se verrouille."""
-    if delta not in (-1, 1):
-        raise Refus("On ajuste d'un pas à la fois.")
+def _move(user_id: int, product_id: int, goal) -> tuple[int, bool]:
+    """Passe la quantité à `goal(produit, quantité)`, en pas. Renvoie la nouvelle, et si un lot complet l'a arrêtée.
+
+    En ajustement, tout se passe comme des appuis successifs : le premier lot complet se verrouille.
+    """
     with db.write() as con:
         p = _product(con, product_id)
         if p["phase"] not in ("ouverte", "ajustement"):
@@ -260,15 +291,49 @@ def change_qty(user_id: int, product_id: int, delta: int) -> None:
             raise Refus(f"{p['name']} : lot déjà complet, ta quantité n'a pas changé.")
         row = con.execute("SELECT qty FROM orders WHERE user_id=? AND product_id=?",
                           (user_id, product_id)).fetchone()
-        qty = (row["qty"] if row else 0) + delta
-        if qty < 0:
+        qty = row["qty"] if row else 0
+        new = want = goal(p, qty)
+        if want < 0:
             raise Refus("Tu es déjà à zéro.")
+        if want == qty:
+            return qty, False
+        if p["phase"] == "ajustement":
+            others, biggest, way = _total(con, product_id) - qty, max(crates(con, product_id)), 1 if want > qty else -1
+            full = next((n for n in range(qty + way, want + way, way) if others + n and (others + n) % biggest == 0), None)
+            if full is not None:
+                new = full
+                con.execute("UPDATE products SET locked=1, lock_user=?, lock_at=?, lock_delta=? WHERE id=?",
+                            (user_id, time.time(), new - qty, product_id))
         con.execute("INSERT INTO orders(user_id,product_id,qty) VALUES(?,?,?) ON CONFLICT(user_id,product_id)"
-                    " DO UPDATE SET qty=excluded.qty", (user_id, product_id, qty))
-        total = _total(con, product_id)
-        if p["phase"] == "ajustement" and _is_full(con, product_id, total):
-            con.execute("UPDATE products SET locked=1, lock_user=?, lock_at=?, lock_delta=? WHERE id=?",
-                        (user_id, time.time(), delta, product_id))
+                    " DO UPDATE SET qty=excluded.qty", (user_id, product_id, new))
+        return new, new != want
+
+
+def change_qty(user_id: int, product_id: int, delta: int) -> None:
+    """Un appui sur + ou − : un pas de plus ou de moins (une unité, un demi-paquet…)."""
+    if delta not in (-1, 1):
+        raise Refus("On ajuste d'un pas à la fois.")
+    _move(user_id, product_id, lambda p, qty: qty + delta)
+
+
+def set_qty(user_id: int, product_id: int, typed: str) -> str:
+    """Quantité écrite à la main, dans l'unité du champ. Renvoie une phrase si elle n'est pas gardée telle quelle."""
+    seen = {}
+
+    def goal(p, qty):
+        seen["p"] = p
+        if not typed.strip():                       # champ vidé puis quitté : rien ne change
+            return qty
+        n, seen["exact"] = parse_qty(typed, p)
+        return n
+    new, stopped = _move(user_id, product_id, goal)
+    p = seen["p"]
+    if stopped:
+        return f"{p['name']} : le lot est complet avec {amount(new, p)} pour toi, on s'arrête là."
+    if not seen.get("exact", True):
+        why = "ça ne se partage pas" if p["step"] == p["base"] else f"ça se prend par {amount(1, p)}"
+        return f"{p['name']} : arrondi à {amount(new, p)}, car {why}."
+    return ""
 
 
 UNDO = 10  # secondes pendant lesquelles « Annuler » est proposé
@@ -457,6 +522,11 @@ def _campaign_fields(name: str, dates: dict) -> tuple:
     return (name.strip()[:60], *d.values())
 
 
+def _place(raw: str) -> str:
+    """Adresse de retrait, sur une ligne : elle va aussi dans les SMS."""
+    return " ".join(raw.split())[:120]
+
+
 def parse_shipping(on: bool, amount: str, mode: str) -> tuple[int, str]:
     if not on:
         return 0, "egal"
@@ -483,7 +553,7 @@ def import_rows(con, cid: int) -> list[dict]:
 
 
 def new_campaign(name: str, dates: dict | None = None, shipping: tuple[int, str] = (0, "egal"),
-                 products: list[dict] = (), audience: int = 0) -> int:
+                 products: list[dict] = (), audience: int = 0, place: str = "") -> int:
     """Ouvre une campagne avec ses produits : tout est créé, ou rien. Les autres continuent. Renvoie son numéro.
 
     `src` est le produit d'origine s'il est importé : sa photo est reprise si `photo` vaut None.
@@ -496,8 +566,8 @@ def new_campaign(name: str, dates: dict | None = None, shipping: tuple[int, str]
     with db.write() as con:
         new = con.execute(f"INSERT INTO campaigns(name,{','.join(DATES)}) VALUES(?,?,?,?,?,?,?,?)",
                           fields).lastrowid
-        con.execute("UPDATE campaigns SET shipping=?, ship_mode=?, phase_at=?, audience_id=? WHERE id=?",
-                    (*shipping, time.time(), _audience(con, audience), new))
+        con.execute("UPDATE campaigns SET shipping=?, ship_mode=?, phase_at=?, audience_id=?, place=? WHERE id=?",
+                    (*shipping, time.time(), _audience(con, audience), _place(place), new))
         for named, sizes, skin, photo, src, note in ready:
             if photo is None and src:
                 old = con.execute("SELECT data FROM photos WHERE product_id=?", (src,)).fetchone()
@@ -507,7 +577,7 @@ def new_campaign(name: str, dates: dict | None = None, shipping: tuple[int, str]
 
 
 def edit_campaign(cid: int, name: str, dates: dict, shipping: tuple[int, str] | None = None,
-                  audience: int | None = None) -> None:
+                  audience: int | None = None, place: str | None = None) -> None:
     fields = _campaign_fields(name, dates)
     with db.write() as con:
         c = _campaign(con, cid)
@@ -517,6 +587,8 @@ def edit_campaign(cid: int, name: str, dates: dict, shipping: tuple[int, str] | 
             con.execute("UPDATE campaigns SET shipping=?, ship_mode=? WHERE id=?", (*shipping, cid))
         if audience is not None:
             con.execute("UPDATE campaigns SET audience_id=? WHERE id=?", (_audience(con, audience), cid))
+        if place is not None:
+            con.execute("UPDATE campaigns SET place=? WHERE id=?", (_place(place), cid))
         con.execute(f"UPDATE campaigns SET name=?, {', '.join(d + '=?' for d in DATES)} WHERE id=?",
                     (*fields, cid))
 
@@ -732,6 +804,8 @@ def board(con, uid: int, c=None) -> dict:
         again = not p["locked"] and drawing["full"] and not drawing["rest"]
         if again:
             plan["target"] += max(steps)
+        elif drawing["full"] and not drawing["rest"]:       # lot complet et verrouillé : il reste affiché, plein
+            drawing |= {"full": drawing["full"] - 1, "rest": max(steps), "rest_mine": min(mine, max(steps))}
         products.append({**dict(p), **plan, **drawing, "again": again,
                          "shared": min(steps) > 1,
                          "total": total, "formats": list(sizes.items()), "unit_price": unit_price(sizes), "mine": mine,

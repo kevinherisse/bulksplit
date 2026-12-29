@@ -222,7 +222,7 @@ def share_text(c) -> str:
     home = f"{config.BASE_URL}/?c={c['id']}"
     end, link = core.window(c)[1], url(c["id"]) or home
     until = f" jusqu'au {core.fr(end)}" if end else ""
-    pickup = f" Retrait prévu le {core.fr(c['pickup'])}." if c["pickup"] else ""
+    pickup = (f" Retrait prévu le {core.fr(c['pickup'])}." if c["pickup"] else "") + (f" Adresse : {c['place']}." if c["place"] else "")
     return {
         "ouverte": f"Salut ! Les commandes sont ouvertes{until} : {c['name']}. Choisis ce que tu veux ici : {link}",
         "ajustement": f"On complète les lots{until} ! Regarde ce qui manque et ajuste ta part : {link}",

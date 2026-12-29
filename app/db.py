@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS campaigns(
   pay_start TEXT NOT NULL DEFAULT '',
   pay_end TEXT NOT NULL DEFAULT '',
   pickup TEXT NOT NULL DEFAULT '',
+  place TEXT NOT NULL DEFAULT '',              -- adresse de retrait
   shipping INTEGER NOT NULL DEFAULT 0 CHECK(shipping >= 0),
   ship_mode TEXT NOT NULL DEFAULT 'egal' CHECK(ship_mode IN ('egal','montant')),
   phase TEXT NOT NULL DEFAULT 'ouverte'
@@ -137,6 +138,8 @@ def init() -> None:
     # Plusieurs campagnes à la fois : le lien de groupe appartient à l'une d'elles.
     if "join_token" not in [r["name"] for r in con.execute("PRAGMA table_info(campaigns)")]:
         con.execute("ALTER TABLE campaigns ADD COLUMN join_token TEXT NOT NULL DEFAULT ''")
+    if "place" not in [r["name"] for r in con.execute("PRAGMA table_info(campaigns)")]:
+        con.execute("ALTER TABLE campaigns ADD COLUMN place TEXT NOT NULL DEFAULT ''")
     con.execute("UPDATE campaigns SET join_token=(SELECT value FROM settings WHERE key='join_token')"
                 " WHERE id=(SELECT MAX(id) FROM campaigns) AND EXISTS(SELECT 1 FROM settings WHERE key='join_token')")
     con.execute("DELETE FROM settings WHERE key='join_token'")

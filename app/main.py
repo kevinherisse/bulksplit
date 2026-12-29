@@ -56,7 +56,7 @@ def jour(iso: str) -> str:
         return ""
 
 
-tpl.env.filters |= {"euros": euros, "qte": core.amount, "mesure": core.measure, "jour": jour,
+tpl.env.filters |= {"euros": euros, "qte": core.amount, "champ": core.field, "jour": jour,
                     "iban": lambda s: " ".join(re.findall(".{1,4}", s.replace(" ", "")))}
 tpl.env.globals |= {"PHASES": core.PHASES, "titre": core.title, "step_form": core.step_form, "progress": core.progress, "lots": core.lots, "LABELS": core.LABELS, "WINDOWS": core.WINDOWS,
                     "window": core.window, "pay_link": core.pay_link, "pay_filled": core.pay_filled, "closed_reason": core.closed_reason, "config": config,
@@ -339,7 +339,7 @@ def my_erase(request: Request, user=Depends(me)):
 
 # --- Commande ----------------------------------------------------------------
 
-def render_board(request, user, name="board.html", status=200, error="", cid=0):
+def render_board(request, user, name="board.html", status=200, error="", cid=0, notice=""):
     """La commande `cid`. Sans numéro : la seule qui concerne la personne, ou la liste s'il y en a plusieurs."""
     core.sync()
     with db.read() as con:
@@ -353,7 +353,7 @@ def render_board(request, user, name="board.html", status=200, error="", cid=0):
             return page(request, "commandes.html", status, user=user, error=error, nav="commandes",
                         orders=[core.board(con, user["id"], x) for x in rows])
         data = core.board(con, user["id"], c) if c else core.EMPTY
-    return page(request, name, status, user=user, error=error, nav="commandes",
+    return page(request, name, status, user=user, error=error, notice=notice, nav="commandes",
                 several=any(x["id"] != c["id"] for x in rows) if c else False, **data)
 
 
@@ -378,6 +378,18 @@ def adjust(request: Request, product: int = Form(...), delta: int = Form(...), u
     except Refus as e:
         return render_board(request, user, name, 409, str(e), cid)
     return render_board(request, user, name, cid=cid)
+
+
+@app.post("/quantite", response_class=HTMLResponse)
+def typed(request: Request, product: int = Form(...), qty: str = Form(""), user=Depends(me)):
+    name = "_live.html" if request.headers.get("x-live") else "board.html"
+    core.sync()
+    cid = core.of_product(product)
+    try:
+        notice = core.set_qty(user["id"], product, qty)
+    except Refus as e:
+        return render_board(request, user, name, 409, str(e), cid)
+    return render_board(request, user, name, cid=cid, notice=notice)
 
 
 def uploaded(file: UploadFile | None) -> bytes | None:
@@ -539,7 +551,9 @@ def admin_campaigns(request: Request, user=Depends(admin)):
 def admin_new(request: Request, depuis: int = 0, user=Depends(admin)):
     with db.read() as con:
         rows = core.import_rows(con, depuis) if depuis else []
-    return render_admin(request, user, "nouvelle", draft={"depuis": depuis if rows else 0, "rows": rows or [BLANK]})
+        # Le lieu de retrait change rarement : on propose celui de la campagne reprise, sinon de la dernière.
+        near = con.execute("SELECT place FROM campaigns ORDER BY id=? DESC, id DESC LIMIT 1", (depuis,)).fetchone()
+    return render_admin(request, user, "nouvelle", draft={"depuis": depuis if rows else 0, "place": near["place"] if near else "", "rows": rows or [BLANK]})
 
 
 @app.post("/admin/supprimer")
@@ -564,7 +578,7 @@ def a_campaign(request: Request, cid: int = Form(0), name: str = Form(""),
                adjust_end: str = Form(""),
                pay_start: str = Form(""),
                pay_end: str = Form(""),
-               pickup: str = Form(""),
+               pickup: str = Form(""), place: str = Form(""),
                ship_on: str = Form(""), ship_amount: str = Form(""), ship_mode: str = Form("egal"),
                audience_id: int = Form(0),
                user=Depends(admin), form=Depends(raw_form)):
@@ -574,10 +588,10 @@ def a_campaign(request: Request, cid: int = Form(0), name: str = Form(""),
     def save():
         shipping = core.parse_shipping(bool(ship_on), ship_amount, ship_mode)
         if cid:
-            return core.edit_campaign(cid, name, dates, shipping, audience_id)
+            return core.edit_campaign(cid, name, dates, shipping, audience_id, place)
         if not rows:
             raise Refus("Ajoute au moins un produit.")
-        return core.new_campaign(name, dates, shipping, [read_product(r) for r in rows], audience_id)
+        return core.new_campaign(name, dates, shipping, [read_product(r) for r in rows], audience_id, place)
 
     rows = [] if cid else product_rows(form)
     try:
@@ -586,7 +600,7 @@ def a_campaign(request: Request, cid: int = Form(0), name: str = Form(""),
         if cid:
             return render_admin(request, user, error=str(e), status=409, cid=cid, part="reglages")
         # On rend la saisie telle quelle : seules les photos choisies sont à remettre.
-        draft = {**dates, "name": name, "shipping": bool(ship_on), "ship_amount": ship_amount,
+        draft = {**dates, "name": name, "place": place, "shipping": bool(ship_on), "ship_amount": ship_amount,
                  "ship_mode": ship_mode, "audience_id": audience_id, "rows": with_photos(rows) or [BLANK]}
         return render_admin(request, user, "nouvelle", str(e), status=409, draft=draft)
     return RedirectResponse(admin_url(cid or new, done=bool(cid)), 303)
