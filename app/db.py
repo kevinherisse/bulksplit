@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS products(
   name TEXT NOT NULL, unit TEXT NOT NULL DEFAULT 'kg',
   emoji TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '#ee7d1a',
   locked INTEGER NOT NULL DEFAULT 0,
+  step INTEGER NOT NULL DEFAULT 100 CHECK(step > 0),   -- pas de partage, en centièmes d'unité
   -- Dernier appui ayant rempli la caisse, pour pouvoir l'annuler.
   lock_user INTEGER, lock_at REAL NOT NULL DEFAULT 0, lock_delta INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS photos(
@@ -68,7 +69,8 @@ CREATE TABLE IF NOT EXISTS crate_icon(
 CREATE TABLE IF NOT EXISTS orders(
   user_id INTEGER NOT NULL REFERENCES users(id),
   product_id INTEGER NOT NULL REFERENCES products(id),
-  qty INTEGER NOT NULL CHECK(qty >= 0), delivered INTEGER NOT NULL DEFAULT 0,
+  qty INTEGER NOT NULL CHECK(qty >= 0),       -- en nombre de pas, pas en unités
+  delivered INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(user_id, product_id));
 -- « J'ai payé » : déclaré par la personne, à confirmer par l'organisateur.
 CREATE TABLE IF NOT EXISTS announcements(
@@ -132,6 +134,9 @@ def init() -> None:
     # 0 = tout le monde.
     if "audience_id" not in [r["name"] for r in con.execute("PRAGMA table_info(campaigns)")]:
         con.execute("ALTER TABLE campaigns ADD COLUMN audience_id INTEGER NOT NULL DEFAULT 0")
+    # Pas de partage : 1 unité jusque-là, les quantités déjà prises restent justes.
+    if "step" not in [r["name"] for r in con.execute("PRAGMA table_info(products)")]:
+        con.execute("ALTER TABLE products ADD COLUMN step INTEGER NOT NULL DEFAULT 100 CHECK(step > 0)")
     # Fin des SMS par OVH et des e-mails aux membres : ce qui ne sert plus est effacé.
     if "channel" in [r["name"] for r in con.execute("PRAGMA table_info(users)")]:
         con.execute("BEGIN IMMEDIATE")

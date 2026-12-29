@@ -1038,3 +1038,47 @@ def test_upgrade_drops_ovh_leftovers(tmp_path, monkeypatch):
         assert not con.execute("SELECT 1 FROM settings").fetchone()
         assert [tuple(r) for r in con.execute("SELECT * FROM phone_keys")] == [(1, "x")]       # le raccourci continue
         assert not con.execute("SELECT 1 FROM sqlite_master WHERE name IN ('email_codes','sms_log')").fetchone()
+
+
+def test_step_per_product(base):
+    core.add_product(1, "Olives", "paquet", {1: 800, 4: 1800}, step=50)
+    assert [core.amount(*a) for a in ((3, 50), (1, 25), (7, 10), (4, 25), (2, 500), (9,))] == ["1,5", "0,25", "0,7", "1", "10", "9"]
+    with pytest.raises(core.Refus, match="9 kg ne se partage pas par 2"):
+        core.add_product(1, "Kiwis", "kg", {9: 1000}, step=200)
+    with pytest.raises(core.Refus, match="pas proposé"):
+        core.add_product(1, "Kiwis", "kg", {9: 1000}, step=33)
+    core.change_qty(1, 2, 1)
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, auth.open_session(1))
+        html = web.get("/").text
+        assert "Ajouter 0,5 paquet de Olives" in html and "0,5/4 paquet" in html and "à prendre par 0,5" in html
+        assert "Olives, 0,5 paquet" in html and "4,00 €" in html                     # la moitié de 8 €
+        web.cookies.set(main.COOKIE, admin_session())
+        form = {"cid": 1, "pid": 2, "name": "Olives", "unit": "paquet", "size": ["1", "4"], "price": ["8", "18"]}
+        assert "0,5 paquet demandés" in web.get("/admin").text
+        # Le pas change sans changer ce que chacun a pris, ou il est refusé.
+        assert "ne se compte pas par 1 paquet" in web.post("/admin/produit", data={**form, "step": 100}).text
+        web.post("/admin/produit", data={**form, "step": 25})
+        assert q("SELECT qty FROM orders WHERE product_id=2") == 2 and q("SELECT step FROM products WHERE id=2") == 25
+        web.post("/admin/produit", data=form)                                       # page ouverte avant la mise à jour
+        assert q("SELECT step FROM products WHERE id=2") == 25
+        web.post("/admin/produit", data={**form, "step": 50})
+        assert q("SELECT qty FROM orders WHERE product_id=2") == 1
+    core.move_phase(1, "ouverte", 1)
+    with pytest.raises(core.Refus, match="pas ne change plus"):
+        core.edit_product(2, "Olives", "paquet", {1: 800, 4: 1800}, step=100)
+    with pytest.raises(core.Refus, match="Olives"):                                 # un demi-paquet ne se commande pas
+        core.move_phase(1, "ajustement", 1)
+    core.change_qty(2, 2, 1)
+    core.move_phase(1, "ajustement", 1)
+    with db.read() as con:
+        assert [s["total"] for s in core.shares(con, 1)] == [400, 400]
+    assert reuse(1)[1]["step"] == 50
+
+
+def test_step_added_to_an_old_database(base):
+    take(1, 5)
+    with db.write() as con:
+        con.execute("ALTER TABLE products DROP COLUMN step")
+    db.init()
+    assert q("SELECT step FROM products") == 100 and q("SELECT qty FROM orders") == 5

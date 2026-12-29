@@ -56,9 +56,9 @@ def jour(iso: str) -> str:
         return ""
 
 
-tpl.env.filters |= {"euros": euros, "jour": jour,
+tpl.env.filters |= {"euros": euros, "qte": core.amount, "jour": jour,
                     "iban": lambda s: " ".join(re.findall(".{1,4}", s.replace(" ", "")))}
-tpl.env.globals |= {"PHASES": core.PHASES, "LABELS": core.LABELS, "WINDOWS": core.WINDOWS,
+tpl.env.globals |= {"PHASES": core.PHASES, "STEPS": core.STEPS, "LABELS": core.LABELS, "WINDOWS": core.WINDOWS,
                     "window": core.window, "pay_link": core.pay_link, "pay_filled": core.pay_filled, "closed_reason": core.closed_reason, "config": config,
                     "waiting": invite.waiting}
 
@@ -432,7 +432,7 @@ def render_admin(request, user, tab="campagne", error="", done="", status=200, *
                 error=error, done=done, **data, **extra)
 
 
-BLANK = {"i": 0, "src": "", "name": "", "unit": "kg", "emoji": "", "color": "", "formats": []}
+BLANK = {"i": 0, "src": "", "name": "", "unit": "kg", "step": 100, "emoji": "", "color": "", "formats": []}
 
 
 async def raw_form(request: Request):
@@ -448,6 +448,8 @@ def product_rows(form) -> list[dict]:
         r = {k: str(form.get(f"p{i}_{k}", "")).strip() for k in ("name", "unit", "emoji", "color", "src", "no_photo")}
         r["formats"] = [(str(a), str(b)) for a, b in zip(form.getlist(f"p{i}_size"), form.getlist(f"p{i}_price"))]
         r["file"] = form.get(f"p{i}_photo")
+        step = str(form.get(f"p{i}_step", "100"))
+        r["step"] = int(step) if re.fullmatch(r"\d{1,4}", step) else 0
         if r["name"] or any(a.strip() or b.strip() for a, b in r["formats"]):
             rows.append({**r, "i": int(i), "src": int(r["src"]) if re.fullmatch(r"\d{1,9}", r["src"]) else ""})
     return rows
@@ -457,11 +459,11 @@ def read_product(r: dict) -> dict:
     """Vérifie une ligne ; le message d'erreur dit de quel produit il s'agit."""
     try:
         sizes = core.parse_formats(*zip(*r["formats"])) if r["formats"] else {}
-        core._product_fields(r["name"], r["unit"], sizes)
+        core._product_fields(r["name"], r["unit"], sizes, r["step"])
         image = uploaded(r["file"]) if hasattr(r["file"], "file") else None
     except Refus as e:
         raise Refus(f"{r['name'] or 'Produit sans nom'} : {e}") from None
-    return {"name": r["name"], "unit": r["unit"], "sizes": sizes, "emoji": r["emoji"], "color": r["color"],
+    return {"name": r["name"], "unit": r["unit"], "step": r["step"], "sizes": sizes, "emoji": r["emoji"], "color": r["color"],
             "photo": image or (b"" if r["no_photo"] else None), "src": r["src"]}
 
 
@@ -556,14 +558,14 @@ def a_phase(request: Request, cid: int = Form(...), frm: str = Form(...), step: 
 def a_product(request: Request, cid: int = Form(...), pid: int = Form(0), name: str = Form(""),
               unit: str = Form("kg"), size: list[str] = Form([]), price: list[str] = Form([]),
               emoji: str = Form(""), color: str = Form(""), photo: UploadFile | None = File(None),
-              no_photo: str = Form(""), user=Depends(admin)):
+              no_photo: str = Form(""), step: int | None = Form(None), user=Depends(admin)):
     def save():
         sizes = core.parse_formats(size, price)
         image = uploaded(photo) or (b"" if no_photo else None)
         if pid:
-            core.edit_product(pid, name, unit, sizes, emoji, color, image)
+            core.edit_product(pid, name, unit, sizes, emoji, color, image, step)
         else:
-            core.add_product(cid, name, unit, sizes, emoji or None, color, image)
+            core.add_product(cid, name, unit, sizes, emoji or None, color, image, step or 100)
     return act(request, user, "campagne", save)
 
 

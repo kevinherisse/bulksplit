@@ -9,6 +9,11 @@
       <input class="input" name="{{ pre }}price" inputmode="decimal" aria-label="Prix de la caisse" value="{{ v if v is string else v|euros|replace(' €','') }}" placeholder="24,50"></div>{% endfor %}
     {% if not frozen %}<button type="button" class="btn" data-variant="ghost" data-size="sm" data-add-format>+ Autre format</button>{% endif %}
   </fieldset>
+  {% set step, unit = (p.step if p else 100), (p.unit if p else 'kg') %}
+  <div class="field"><label for="{{ pre }}step">Chacun peut prendre par</label>
+    {% if frozen %}<input type="hidden" name="{{ pre }}step" value="{{ step }}"><p class="muted">{{ 1|qte(step) }} {{ unit }}</p>
+    {% else %}<select class="select" id="{{ pre }}step" name="{{ pre }}step">{% for s in STEPS %}<option value="{{ s }}" {% if s == step %}selected{% endif %}>{{ 1|qte(s) }}{{ {10: ' (un dixième)', 25: ' (un quart)', 50: ' (la moitié)'}.get(s, '') }}</option>{% endfor %}</select>
+    <small class="muted">Avec 0,5, on peut couper en deux un kilo ou un paquet.</small>{% endif %}</div>
   <details><summary class="btn" data-variant="ghost" data-size="sm">Unité, emoji, couleur, photo</summary><div class="more stack">
     <div class="field"><label for="{{ pre }}unit">Unité</label><input class="input" id="{{ pre }}unit" name="{{ pre }}unit" value="{{ p.unit if p else 'kg' }}" maxlength="12"></div>
     <div class="two">

@@ -6,7 +6,7 @@
   <header><h2>{{ s.name }}</h2><p>{% if s.delivered %}<span class="badge ok">tout est remis</span>{% endif %}
     {% if not s.method %}<span class="badge" data-variant="destructive">{{ s.total|euros }} pas encore reçus</span>{% endif %}</p></header>
   <section>{% for l in s.lines %}<form method="post" action="/admin/retrait"><input type="hidden" name="uid" value="{{ s.id }}"><input type="hidden" name="pid" value="{{ l.id }}"><input type="hidden" name="done" value="{{ 0 if l.delivered else 1 }}">
-    <button class="tick" aria-pressed="{{ 'true' if l.delivered else 'false' }}"><i>{{ '✓' if l.delivered }}</i><span>{{ l.emoji }} {{ l.name }}</span><strong>{{ l.qty }} {{ l.unit }}</strong></button></form>{% endfor %}</section>
+    <button class="tick" aria-pressed="{{ 'true' if l.delivered else 'false' }}"><i>{{ '✓' if l.delivered }}</i><span>{{ l.emoji }} {{ l.name }}</span><strong>{{ l.qty|qte(l.step) }} {{ l.unit }}</strong></button></form>{% endfor %}</section>
 </article>{% endfor %}
 <a class="btn" data-variant="outline" href="/admin">Retour à la campagne</a>
 {% endblock %}
