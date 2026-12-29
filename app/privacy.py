@@ -38,7 +38,7 @@ def erase(uid: int) -> None:
                              "de retrait cochée, ou 7 jours après la date de retrait.")
         con.execute("UPDATE users SET name='Ancien membre', phone=NULL, email='',"
                     " key_hash='', link_key='', is_admin=0, active=0 WHERE id=?", (uid,))
-        for table in ("sessions", "logins", "claims", "audience_members", "phone_sends"):
+        for table in ("sessions", "logins", "claims", "phone_keys", "audience_members", "phone_sends"):
             con.execute(f"DELETE FROM {table} WHERE user_id=?", (uid,))
 
 

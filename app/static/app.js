@@ -92,3 +92,10 @@ document.addEventListener('click', e => {
   t.setRangeText(b.dataset.insert, t.selectionStart, t.selectionEnd, 'end');
   t.focus();
 });
+// Copie directe, sans passer par le menu de partage.
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-clip]');
+  if (!b) return;
+  try { await navigator.clipboard.writeText(b.dataset.clip); b.textContent = 'Copié'; }
+  catch { prompt('Copie ce texte :', b.dataset.clip); }
+});

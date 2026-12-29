@@ -425,7 +425,7 @@ def render_admin(request, user, tab="campagne", error="", done="", status=200, *
         else:
             extra.pop("draft", None)
     if tab == "campagne":
-        extra["ready"] = bool(iphone.owner(check=False))
+        extra["ready"] = user["id"] in iphone.holders()
         extra["phone"] = iphone.status(user["id"])
     extra.update(invite_url=invite.url(), share=invite.share_text(c))
     return page(request, f"admin_{tab}.html", status, user=user, users=users, tab=tab, TABS=TABS,
@@ -662,6 +662,8 @@ def edit_user(uid: int, name: str, phone: str, is_admin: bool, by: int, email: s
                     (name, phone, email, int(is_admin), uid))
         if is_admin and not old["is_admin"]:           # un admin n'entre plus par lien
             con.execute("UPDATE users SET key_hash='', link_key='' WHERE id=?", (uid,))
+        if not is_admin:
+            con.execute("DELETE FROM phone_keys WHERE user_id=?", (uid,))
         if email != old["email"]:                      # droits ou adresse changés : on se reconnecte
             con.execute("UPDATE logins SET used=1 WHERE user_id=?", (uid,))
             if uid != by:
@@ -708,7 +710,7 @@ def render_iphone(request, user, status=200, draft=("", ""), **kw):
     kinds = [{"key": k, "title": title, "text": draft[1] if draft[0] == k else iphone.text(k),
               "custom": iphone.text(k) != text} for k, (_, title, text) in iphone.KINDS.items()]
     return render_admin(request, user, "iphone", status=status, kinds=kinds, vars=iphone.VARS,
-                        holder=iphone.owner(check=False), api=f"{config.BASE_URL}/api/sms", test=iphone.TEST, **kw)
+                        holders=iphone.holders(), has_file=iphone.file() is not None, api=f"{config.BASE_URL}/api/sms", test=iphone.TEST, **kw)
 
 
 @app.get("/admin/iphone", response_class=HTMLResponse)
@@ -719,9 +721,26 @@ def admin_iphone(request: Request, user=Depends(admin)):
 @app.post("/admin/iphone/cle", response_class=HTMLResponse)
 def a_iphone_key(request: Request, action: str = Form(""), user=Depends(admin)):
     if action == "off":
-        iphone.drop_key()
+        iphone.drop_key(user["id"])
         return RedirectResponse("/admin/iphone", 303)
     return render_iphone(request, user, key=iphone.new_key(user["id"]))
+
+
+@app.get("/admin/iphone/raccourci")
+def iphone_file(user=Depends(admin)):
+    if not (data := iphone.file()):
+        return PlainTextResponse("Pas encore de raccourci à installer.", 404)
+    return Response(data, media_type="application/octet-stream",
+                    headers={"Content-Disposition": 'attachment; filename="Adelfruite SMS.shortcut"'})
+
+
+@app.post("/admin/iphone/raccourci")
+def a_iphone_file(request: Request, file: UploadFile | None = File(None), user=Depends(admin)):
+    try:
+        iphone.save_file(file.file.read(iphone.MAX_FILE + 1) if file else b"")
+    except Refus as e:
+        return render_iphone(request, user, 409, error=str(e))
+    return RedirectResponse("/admin/iphone", 303)
 
 
 @app.post("/admin/iphone/texte")

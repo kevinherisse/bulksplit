@@ -82,10 +82,11 @@ Qui entre par le lien d'invitation rejoint l'audience de la campagne en cours.
 
 ### SMS depuis ton téléphone
 
-L'onglet « SMS » donne une clé et les étapes d'un raccourci Apple. Il demande la campagne et le message, puis envoie les SMS de ton numéro, avec le lien personnel de chacun.
+L'onglet « SMS » donne à chaque admin sa propre clé et un raccourci Apple à installer. Il demande la campagne et le message, puis envoie les SMS de ton numéro, avec le lien personnel de chacun.
 
 - Tout passe par `POST /api/sms`, en JSON : `{}` donne les campagnes, `{"campagne"}` les messages, `{"campagne", "etape"}` les SMS, `{"envoye"}` note un envoi.
 - Prévu pour Raccourcis sur iPhone. Sur Android, une appli d'automatisation qui sait appeler une adresse web et envoyer des SMS peut suivre les mêmes étapes (pas testé).
+- Le raccourci est écrit en [Cherri](https://cherrilang.org) dans `raccourci/`. Change l'adresse du site, compile avec `cherri adelfruite.cherri --skip-sign`, signe sur un Mac avec `signer-sur-mac.sh`, puis envoie le fichier dans l'onglet « SMS ». Il ne contient aucune clé.
 - La clé ne change ni les étapes ni les commandes, mais elle lit les numéros et les liens des personnes à prévenir. Ne partage pas le raccourci.
 
 ### E-mail

@@ -40,7 +40,12 @@ CREATE TABLE IF NOT EXISTS audiences(id INTEGER PRIMARY KEY, name TEXT NOT NULL)
 CREATE TABLE IF NOT EXISTS audience_members(
   audience_id INTEGER NOT NULL REFERENCES audiences(id),
   user_id INTEGER NOT NULL REFERENCES users(id), PRIMARY KEY(audience_id, user_id));
--- SMS partis de l'iPhone de l'organisateur.
+-- Clé du raccourci, une par admin : seule son empreinte est gardée.
+CREATE TABLE IF NOT EXISTS phone_keys(
+  user_id INTEGER PRIMARY KEY REFERENCES users(id), key_hash TEXT NOT NULL UNIQUE);
+-- Raccourci signé par Apple, sans clé dedans, proposé à l'installation.
+CREATE TABLE IF NOT EXISTS shortcut_file(id INTEGER PRIMARY KEY CHECK(id = 1), data BLOB NOT NULL);
+-- SMS partis du téléphone d'un organisateur.
 CREATE TABLE IF NOT EXISTS phone_sends(
   campaign_id INTEGER NOT NULL, kind TEXT NOT NULL, user_id INTEGER NOT NULL,
   sent_at REAL NOT NULL, PRIMARY KEY(campaign_id, kind, user_id));
@@ -138,5 +143,11 @@ def init() -> None:
             con.execute(f"DROP TABLE IF EXISTS {table}")
         con.execute("DELETE FROM settings WHERE key='channels'")
         con.execute("COMMIT")
+    # La clé unique du site devient celle de l'admin qui l'avait créée.
+    con.execute("BEGIN IMMEDIATE")
+    con.execute("INSERT OR IGNORE INTO phone_keys SELECT u.id, k.value FROM settings k JOIN settings o"
+                " ON k.key='phone_key' AND o.key='phone_owner' JOIN users u ON u.id=CAST(o.value AS INTEGER)")
+    con.execute("DELETE FROM settings WHERE key IN ('phone_key','phone_owner')")
+    con.execute("COMMIT")
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_key ON users(key_hash) WHERE key_hash<>''")
     con.close()

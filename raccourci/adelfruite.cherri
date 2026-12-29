@@ -1,0 +1,35 @@
+#define name Adelfruité SMS
+#define color green
+#define glyph messageBubbles
+#include 'actions/web'
+#include 'actions/sharing'
+#include 'actions/contacts'
+
+#question cle "Colle la clé copiée sur le site (elle commence par Bearer)" ""
+
+const URL_API = "https://adelfruite.fr/api/sms"
+const acces = text(cle)
+
+const r1 = jsonRequest(URL_API, "POST", {}, {"Authorization": "{acces}"})
+const campagnes = getValue(r1, "choix")
+const campagne = chooseFromList(campagnes, "Quelle campagne ?")
+
+const r2 = jsonRequest(URL_API, "POST", {"campagne": "{campagne}"}, {"Authorization": "{acces}"})
+const etapes = getValue(r2, "choix")
+const etape = chooseFromList(etapes, "Quel message ?")
+
+const envoi = jsonRequest(URL_API, "POST", {"campagne": "{campagne}", "etape": "{etape}"}, {"Authorization": "{acces}"})
+const resume = getValue(envoi, "resume")
+confirm("{resume}", "Envoyer ?")
+
+const messages = getValue(envoi, "messages")
+for element in messages {
+    const m = getDictionary(element)
+    const numero = getValue(m, "numero")
+    const texte = getValue(m, "texte")
+    const destinataire = getPhoneNumbers("{numero}")
+    sendMessage(destinataire, "{texte}", false)
+    const id = getValue(m, "id")
+    const note = jsonRequest(URL_API, "POST", {"envoye": "{id}"}, {"Authorization": "{acces}"})
+}
+showNotification("C'est terminé.", "Adelfruité")

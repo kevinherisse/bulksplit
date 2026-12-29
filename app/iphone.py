@@ -38,26 +38,52 @@ TEST, NOTHING = "Essai : à moi seulement", "Rien à envoyer pour l'instant"
 
 # --- Clé du raccourci ---------------------------------------------------------
 
-def new_key(owner: int) -> str:
-    """Crée ou remplace la clé. Montrée une fois, seule son empreinte est gardée."""
+def new_key(uid: int) -> str:
+    """Crée ou remplace la clé de cet admin. Montrée une fois, seule son empreinte est gardée."""
     key = secrets.token_urlsafe(32)
     with db.write() as con:
-        con.execute("INSERT OR REPLACE INTO settings VALUES('phone_key',?),('phone_owner',?)", (auth.h(key), str(owner)))
+        con.execute("INSERT OR REPLACE INTO phone_keys VALUES(?,?)", (uid, auth.h(key)))
     return key
 
 
-def drop_key() -> None:
+def drop_key(uid: int) -> None:
     with db.write() as con:
-        con.execute("DELETE FROM settings WHERE key IN ('phone_key','phone_owner')")
+        con.execute("DELETE FROM phone_keys WHERE user_id=?", (uid,))
 
 
-def owner(key: str = "", check: bool = True):
+def owner(key: str):
     """L'admin à qui est la clé, ou None. Une personne qui n'est plus admin perd aussi l'accès."""
     with db.read() as con:
-        s = {r["key"]: r["value"] for r in con.execute("SELECT * FROM settings WHERE key LIKE 'phone%'")}
-        if "phone_key" not in s or check and not secrets.compare_digest(auth.h(key), s["phone_key"]):
-            return None
-        return con.execute("SELECT * FROM users WHERE id=? AND active=1 AND is_admin=1", (s["phone_owner"],)).fetchone()
+        return con.execute("SELECT u.* FROM phone_keys k JOIN users u ON u.id=k.user_id"
+                           " WHERE k.key_hash=? AND active=1 AND is_admin=1", (auth.h(key),)).fetchone()
+
+
+def holders() -> dict[int, str]:
+    """Admins qui ont une clé."""
+    with db.read() as con:
+        return {r["id"]: r["name"] for r in con.execute("SELECT u.id, u.name FROM phone_keys k JOIN users u"
+                " ON u.id=k.user_id WHERE active=1 AND is_admin=1 ORDER BY u.name")}
+
+
+# --- Raccourci à installer ----------------------------------------------------
+
+MAX_FILE = 1_000_000
+
+
+def save_file(data: bytes) -> None:
+    """iOS n'installe que les raccourcis signés : ces fichiers commencent par AEA1."""
+    if not data:
+        raise core.Refus("Choisis le fichier « Adelfruite SMS.shortcut ».")
+    if len(data) > MAX_FILE or not data.startswith(b"AEA1"):
+        raise core.Refus("Ce fichier n'est pas un raccourci signé. Prends celui créé par signer-sur-mac.sh.")
+    with db.write() as con:
+        con.execute("INSERT OR REPLACE INTO shortcut_file VALUES(1,?)", (data,))
+
+
+def file() -> bytes | None:
+    with db.read() as con:
+        r = con.execute("SELECT data FROM shortcut_file").fetchone()
+    return r["data"] if r else None
 
 
 # --- Textes -------------------------------------------------------------------

@@ -841,7 +841,7 @@ def test_iphone_shortcut(base, monkeypatch):
         boss.cookies.set(main.COOKIE, admin_session())
         page = boss.post("/admin/iphone/cle", data={"action": "new"}).text
         bearer = re.search(r"Bearer [\w-]{40,}", page).group()
-        assert bearer not in boss.get("/admin/iphone").text and q("SELECT COUNT(*) FROM settings WHERE value=?", bearer[7:]) == 0
+        assert bearer not in boss.get("/admin/iphone").text and q("SELECT COUNT(*) FROM phone_keys WHERE key_hash=?", bearer[7:]) == 0
 
         def ask(**body):
             r = phone.post("/api/sms", json=body, headers={"Authorization": bearer})
@@ -901,6 +901,36 @@ def test_iphone_shortcut(base, monkeypatch):
         assert phone.post("/api/sms", json={}, headers={"Authorization": bearer}).status_code == 401
 
 
+def test_one_key_per_admin_and_install(base):
+    main.save_user("Bis", "0611223344", True, "bis@exemple.fr")
+    with TestClient(main.app) as web, TestClient(main.app) as other, TestClient(main.app) as member:
+        ids = [r for r in (q("SELECT id FROM users WHERE name='Bis'"), q("SELECT id FROM users WHERE email='chef@exemple.fr'"))]
+        other.cookies.set(main.COOKIE, auth.open_session(ids[0]))
+        web.cookies.set(main.COOKIE, auth.open_session(ids[1]))
+        member.cookies.set(main.COOKIE, auth.open_session(1))
+
+        def key(client):
+            return re.search(r"Bearer ([\w-]{40,})", client.post("/admin/iphone/cle", data={"action": "new"}).text)[1]
+        a, b = key(web), key(other)
+        assert iphone.owner(a)["id"] == ids[1] and iphone.owner(b)["name"] == "Bis"           # chacun la sienne
+        assert "active aussi pour : Bis" in web.get("/admin/iphone").text
+        assert web.get("/admin/iphone/raccourci").status_code == 404 and "pas encore" in web.post(
+            "/admin/iphone/cle", data={"action": "new"}).text
+        assert iphone.owner(a) is None and iphone.owner(b)                                    # remplacée, sans toucher l'autre
+        for bad in (b"<?xml version", b"", b"AEA1" + b"x" * iphone.MAX_FILE):
+            assert web.post("/admin/iphone/raccourci", files={"file": ("a.shortcut", bad)}).status_code == 409
+        assert member.post("/admin/iphone/raccourci", files={"file": ("a", b"AEA1x")}, follow_redirects=False).status_code == 303
+        assert iphone.file() is None                                                          # réservé aux admins
+        web.post("/admin/iphone/raccourci", files={"file": ("a.shortcut", b"AEA1signed")})
+        assert "Installer le raccourci" in web.post("/admin/iphone/cle", data={"action": "new"}).text
+        got = web.get("/admin/iphone/raccourci")
+        assert got.content == b"AEA1signed" and "attachment" in got.headers["content-disposition"]
+        assert member.get("/admin/iphone/raccourci", follow_redirects=False).status_code == 303
+        main.edit_user(ids[0], "Bis", "0611223344", False, ids[1])
+        main.edit_user(ids[0], "Bis", "0611223344", True, ids[1], "bis@exemple.fr")
+        assert iphone.owner(b) is None                                                        # retiré puis remis : nouvelle clé
+
+
 def test_returning_member_stays_connected(base):
     token = auth.open_session(1)
     assert not auth.renew(token)                                              # toute récente
@@ -931,7 +961,7 @@ def test_upgrade_drops_ovh_leftovers(tmp_path, monkeypatch):
     con.executescript(db.SCHEMA + """
         ALTER TABLE users ADD COLUMN channel TEXT NOT NULL DEFAULT 'sms' CHECK(channel IN ('sms','email'));
         CREATE TABLE email_codes(user_id INTEGER); CREATE TABLE sms_log(id INTEGER);
-        INSERT INTO settings VALUES('channels','email'),('phone_key','x');
+        INSERT INTO settings VALUES('channels','email'),('phone_key','x'),('phone_owner','1');
         INSERT INTO users(name,phone,email,is_admin) VALUES('Chef','+33611111111','chef@exemple.fr',1),
                                                            ('Léa','+33611111112','lea@exemple.fr',0);""")
     con.close()
@@ -940,5 +970,6 @@ def test_upgrade_drops_ovh_leftovers(tmp_path, monkeypatch):
     with db.read() as con:
         assert [tuple(r) for r in con.execute("SELECT phone, email FROM users ORDER BY id")] == [
             ("+33611111111", "chef@exemple.fr"), ("+33611111112", "")]
-        assert [r["key"] for r in con.execute("SELECT key FROM settings")] == ["phone_key"]   # le raccourci continue
+        assert not con.execute("SELECT 1 FROM settings").fetchone()
+        assert [tuple(r) for r in con.execute("SELECT * FROM phone_keys")] == [(1, "x")]       # le raccourci continue
         assert not con.execute("SELECT 1 FROM sqlite_master WHERE name IN ('email_codes','sms_log')").fetchone()
