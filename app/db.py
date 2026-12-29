@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS products(
   locked INTEGER NOT NULL DEFAULT 0,
   step INTEGER NOT NULL DEFAULT 100 CHECK(step > 0),   -- pas de partage, en sous-unités
   base INTEGER NOT NULL DEFAULT 100 CHECK(base > 0),   -- sous-unités dans une unité : 100, ou son poids
+  note TEXT NOT NULL DEFAULT '',                       -- consigne affichée aux participants
   sub TEXT NOT NULL DEFAULT '',                        -- 'g', 'ml', ou '' pour des centièmes d'unité
   -- Dernier appui ayant rempli la caisse, pour pouvoir l'annuler.
   lock_user INTEGER, lock_at REAL NOT NULL DEFAULT 0, lock_delta INTEGER NOT NULL DEFAULT 0);
@@ -143,6 +144,8 @@ def init() -> None:
     if "base" not in [r["name"] for r in con.execute("PRAGMA table_info(products)")]:
         con.execute("ALTER TABLE products ADD COLUMN base INTEGER NOT NULL DEFAULT 100 CHECK(base > 0)")
         con.execute("ALTER TABLE products ADD COLUMN sub TEXT NOT NULL DEFAULT ''")
+    if "note" not in [r["name"] for r in con.execute("PRAGMA table_info(products)")]:
+        con.execute("ALTER TABLE products ADD COLUMN note TEXT NOT NULL DEFAULT ''")
     # Fin des SMS par OVH et des e-mails aux membres : ce qui ne sert plus est effacé.
     if "channel" in [r["name"] for r in con.execute("PRAGMA table_info(users)")]:
         con.execute("BEGIN IMMEDIATE")

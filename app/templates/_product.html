@@ -21,6 +21,7 @@
     <strong class="count">{{ progress(p.total, p.target, p) }}</strong>
   </div>{% endif %}
   {% if p.shared or p.formats|length > 1 %}<p class="sizes">{{ "Vendu par" if not p.shared else "Caisses de" if p.formats|length > 1 else "Caisse de" }} {% for k, v in p.formats %}{{ k }}{{ '' if loop.last else ' ou ' if loop.revindex0 == 1 else ', ' }}{% endfor %} {{ p.unit }}{% if p.step != p.base %}, à prendre par {{ 1|qte(p) }}{% endif %}</p>{% endif %}
+  {% if p.note %}<p class="note">{{ p.note }}</p>{% endif %}
   {% if p.locked %}<p class="state"><span class="badge ok">complet</span></p>
   {% elif p.total and p.ok and p.shared %}<p class="state"><span class="badge" data-variant="secondary">compte rond</span></p>
   {% elif c.phase == 'ajustement' and p.total and not p.ok %}<p class="state"><strong>Il manque {{ p.missing|qte(p) }}</strong>{% if p.excess < p.total %}, ou {{ p.excess|qte(p) }} de trop{% endif %}</p>{% endif %}

@@ -334,26 +334,32 @@ def _save_photo(con, pid: int, photo: bytes | None) -> None:
                     (pid, photo, hashlib.sha256(photo).hexdigest()[:12]))
 
 
+def _note(text: str) -> str:
+    return " ".join(text.split())[:140]
+
+
 def _insert_product(con, cid: int, name: str, unit: str, step: int, base: int, sub: str, sizes: dict[int, int],
-                    emoji: str, color: str, photo: bytes | None) -> None:
-    pid = con.execute("INSERT INTO products(campaign_id,name,unit,step,base,sub,emoji,color) VALUES(?,?,?,?,?,?,?,?)",
-                      (cid, name, unit, step, base, sub, emoji, color)).lastrowid
+                    emoji: str, color: str, photo: bytes | None, note: str = "") -> None:
+    pid = con.execute("INSERT INTO products(campaign_id,name,unit,step,base,sub,emoji,color,note) VALUES(?,?,?,?,?,?,?,?,?)",
+                      (cid, name, unit, step, base, sub, emoji, color, _note(note))).lastrowid
     _save_formats(con, pid, sizes)
     _save_photo(con, pid, photo)
 
 
 def add_product(cid: int, name: str, unit: str, sizes: dict[int, int], emoji: str | None = None,
-                color: str | None = None, photo: bytes | None = None, step: tuple = WHOLE) -> None:
+                color: str | None = None, photo: bytes | None = None, step: tuple = WHOLE,
+                note: str = "") -> None:
     fields, skin = _product_fields(name, unit, sizes, step), _look(name, emoji, color)
     with db.write() as con:
         if _campaign(con, cid)["phase"] != "ouverte":
             raise Refus("On ajoute des produits seulement pendant les commandes.")
-        _insert_product(con, cid, *fields, sizes, *skin, photo)
+        _insert_product(con, cid, *fields, sizes, *skin, photo, note)
 
 
 def edit_product(pid: int, name: str, unit: str, sizes: dict[int, int], emoji: str | None = None,
-                 color: str | None = None, photo: bytes | None = None, step: tuple | None = None) -> None:
-    """`step` absent : le pas ne change pas. Les quantités déjà prises gardent la même valeur."""
+                 color: str | None = None, photo: bytes | None = None, step: tuple | None = None,
+                 note: str | None = None) -> None:
+    """`step` ou `note` absents : ils ne changent pas. Les quantités déjà prises gardent la même valeur."""
     skin = _look(name, emoji, color)
     with db.write() as con:
         p = _product(con, pid)
@@ -371,8 +377,8 @@ def edit_product(pid: int, name: str, unit: str, sizes: dict[int, int], emoji: s
                 raise Refus(f"Quelqu'un a déjà pris une quantité qui ne se compte pas par"
                             f" {amount(1, {'step': part, 'base': base, 'sub': fields[4], 'unit': fields[1]})}.")
             con.execute("UPDATE orders SET qty=qty*?/? WHERE product_id=?", (p["step"] * base, part * p["base"], pid))
-        con.execute("UPDATE products SET name=?, unit=?, step=?, base=?, sub=?, emoji=?, color=? WHERE id=?",
-                    (*fields, *skin, pid))
+        con.execute("UPDATE products SET name=?, unit=?, step=?, base=?, sub=?, emoji=?, color=?, note=? WHERE id=?",
+                    (*fields, *skin, p["note"] if note is None else _note(note), pid))
         _save_formats(con, pid, sizes)
         _save_photo(con, pid, photo)
 
@@ -457,7 +463,8 @@ def new_campaign(name: str, dates: dict | None = None, shipping: tuple[int, str]
     fields = _campaign_fields(name, dates or {})
     ready = [(_product_fields(p["name"], p["unit"], p["sizes"],
                               (p.get("step", 100), p.get("base", 100), p.get("sub", ""))), p["sizes"],
-              _look(p["name"], p.get("emoji"), p.get("color")), p.get("photo"), p.get("src")) for p in products]
+              _look(p["name"], p.get("emoji"), p.get("color")), p.get("photo"), p.get("src"),
+              p.get("note", "")) for p in products]
     with db.write() as con:
         c = current(con)
         if c and c["phase"] != "commandee":
@@ -466,11 +473,11 @@ def new_campaign(name: str, dates: dict | None = None, shipping: tuple[int, str]
                           fields).lastrowid
         con.execute("UPDATE campaigns SET shipping=?, ship_mode=?, phase_at=?, audience_id=? WHERE id=?",
                     (*shipping, time.time(), _audience(con, audience), new))
-        for named, sizes, skin, photo, src in ready:
+        for named, sizes, skin, photo, src, note in ready:
             if photo is None and src:
                 old = con.execute("SELECT data FROM photos WHERE product_id=?", (src,)).fetchone()
                 photo = old and old["data"]
-            _insert_product(con, new, *named, sizes, *skin, photo)
+            _insert_product(con, new, *named, sizes, *skin, photo, note)
 
 
 def edit_campaign(cid: int, name: str, dates: dict, shipping: tuple[int, str] | None = None,
@@ -575,7 +582,8 @@ def shares(con, cid: int) -> list[dict]:
                 "reference": reference(cid, r["user_id"], r["name"]), "method": "",
                 "announced": False, "shipping": 0, "delivered": True})
             s["lines"].append({"id": p["id"], "name": p["name"], "emoji": p["emoji"], "qty": r["qty"],
-                               "unit": p["unit"], "step": p["step"], "base": p["base"], "sub": p["sub"], "cents": cents, "delivered": r["delivered"]})
+                               "unit": p["unit"], "step": p["step"], "base": p["base"], "sub": p["sub"], "note": p["note"],
+                               "cents": cents, "delivered": r["delivered"]})
             s["delivered"] = s["delivered"] and bool(r["delivered"])
             s["total"] += cents
     c = _campaign(con, cid)

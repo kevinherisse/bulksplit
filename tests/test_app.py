@@ -1095,7 +1095,28 @@ def test_part_in_grams(base):
 def test_step_added_to_an_old_database(base):
     take(1, 5)
     with db.write() as con:
-        for col in ("step", "base", "sub"):
+        for col in ("step", "base", "sub", "note"):
             con.execute(f"ALTER TABLE products DROP COLUMN {col}")
     db.init()
     assert q("SELECT step FROM products") == 100 and q("SELECT qty FROM orders") == 5
+
+
+def test_note_for_participants(base):
+    core.add_product(1, "Huile", "L", {5: 7300}, step=(500, 1000, "ml"), note=" Apporte une  <b>bouteille</b> ")
+    form = {"cid": 1, "pid": 2, "name": "Huile", "unit": "L", "size": "5", "price": "73"}
+    note = "Apporte une &lt;b&gt;bouteille&lt;/b&gt;"
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, admin_session())
+        assert web.get("/").text.count(note) == 1
+        html = web.post("/ajuster", data={"product": 2, "delta": 1}).text
+        assert html.count(note) == 2 and "Huile, 500 ml" in html                    # liste et « Ta part »
+        web.post("/admin/produit", data=form)                                      # note absente : gardée
+        assert q("SELECT note FROM products WHERE id=2") == "Apporte une <b>bouteille</b>"
+        assert reuse(1)[1]["note"]
+        web.post("/admin/produit", data={**form, "note": ""})
+        assert q("SELECT note FROM products WHERE id=2") == ""
+        web.post("/admin/produit", data={**form, "part_n": ""})                     # part vidée : unité entière
+        assert q("SELECT step FROM products WHERE id=2") == 500                     # refusé : 500 ml sont déjà pris
+        core.change_qty(q("SELECT id FROM users WHERE is_admin=1"), 2, -1)
+        web.post("/admin/produit", data={**form, "part_n": ""})
+        assert q("SELECT step FROM products WHERE id=2") == 100

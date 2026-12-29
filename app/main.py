@@ -446,7 +446,7 @@ def product_rows(form) -> list[dict]:
         if not re.fullmatch(r"\d{1,3}", i):
             continue
         r = {k: str(form.get(f"p{i}_{k}", "")).strip() for k in ("name", "unit", "emoji", "color", "src", "no_photo",
-                                                                "part_n", "part_u", "weight")}
+                                                                "part_n", "part_u", "weight", "note")}
         r["formats"] = [(str(a), str(b)) for a, b in zip(form.getlist(f"p{i}_size"), form.getlist(f"p{i}_price"))]
         r["file"] = form.get(f"p{i}_photo")
         if r["name"] or any(a.strip() or b.strip() for a, b in r["formats"]):
@@ -463,7 +463,7 @@ def read_product(r: dict) -> dict:
         image = uploaded(r["file"]) if hasattr(r["file"], "file") else None
     except Refus as e:
         raise Refus(f"{r['name'] or 'Produit sans nom'} : {e}") from None
-    return {"name": r["name"], "unit": r["unit"], **dict(zip(("step", "base", "sub"), step)), "sizes": sizes, "emoji": r["emoji"], "color": r["color"],
+    return {"name": r["name"], "unit": r["unit"], **dict(zip(("step", "base", "sub"), step)), "sizes": sizes, "emoji": r["emoji"], "color": r["color"], "note": r["note"],
             "photo": image or (b"" if r["no_photo"] else None), "src": r["src"]}
 
 
@@ -558,16 +558,18 @@ def a_phase(request: Request, cid: int = Form(...), frm: str = Form(...), step: 
 def a_product(request: Request, cid: int = Form(...), pid: int = Form(0), name: str = Form(""),
               unit: str = Form("kg"), size: list[str] = Form([]), price: list[str] = Form([]),
               emoji: str = Form(""), color: str = Form(""), photo: UploadFile | None = File(None),
-              no_photo: str = Form(""), part_n: str | None = Form(None), part_u: str = Form(""),
-              weight: str = Form(""), user=Depends(admin)):
+              no_photo: str = Form(""), part_u: str = Form(""), weight: str = Form(""), form=Depends(raw_form), user=Depends(admin)):
+    # Lus à part : un champ vidé n'est pas un champ absent (page ouverte avant une mise à jour).
+    part_n, note = form.get("part_n"), form.get("note")
+
     def save():
         step = None if part_n is None else core.parse_step(unit, part_n, part_u, weight)
         sizes = core.parse_formats(size, price)
         image = uploaded(photo) or (b"" if no_photo else None)
         if pid:
-            core.edit_product(pid, name, unit, sizes, emoji, color, image, step)
+            core.edit_product(pid, name, unit, sizes, emoji, color, image, step, note)
         else:
-            core.add_product(cid, name, unit, sizes, emoji or None, color, image, step or core.WHOLE)
+            core.add_product(cid, name, unit, sizes, emoji or None, color, image, step or core.WHOLE, note or "")
     return act(request, user, "campagne", save)
 
 

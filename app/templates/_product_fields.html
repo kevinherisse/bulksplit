@@ -18,6 +18,7 @@
     </div>
     <div class="field weight"><label for="{{ pre }}weight">{{ 'Contenu de 1 ' ~ p.unit if p and p.id else 'Contenu d\'une unité' }}, en g ou ml</label><input class="input" id="{{ pre }}weight" name="{{ pre }}weight" inputmode="numeric" value="{{ part.w }}" placeholder="600" maxlength="7"><small class="muted">Inutile pour un produit au kilo ou au litre.</small></div>
     <small class="muted">Ce que chaque appui sur + ajoute. Par exemple 450 g pour couper en deux un lot de 900 g.</small></div>{% endif %}
+  <div class="field"><label for="{{ pre }}note">Note pour les participants (facultatif)</label><input class="input" id="{{ pre }}note" name="{{ pre }}note" value="{{ p.note if p }}" placeholder="Apporte une bouteille vide" maxlength="140"></div>
   <details><summary class="btn" data-variant="ghost" data-size="sm">Unité, emoji, couleur, photo</summary><div class="more stack">
     <div class="field"><label for="{{ pre }}unit">Unité</label><input class="input" id="{{ pre }}unit" name="{{ pre }}unit" value="{{ p.unit if p else 'kg' }}" maxlength="12"></div>
     <div class="two">
