@@ -34,7 +34,7 @@ if PAY_URL and not PAY_URL.startswith("https://"):
 ORGANIZER = env("ORGANIZER") or ADMIN_NAME
 PAY_MESSAGE = env("PAY_MESSAGE") or "Merci de faire l'avance à {nom} pour qu'il puisse passer la commande."
 PAY_NAME = env("PAY_NAME", "Lydia")
-PAY_NOTE = env("PAY_NOTE")
+PAY_NOTE = env("PAY_NOTE")      # affichée au-dessus du bouton ; « | » sépare des étapes numérotées
 WERO_PHONE = env("WERO_PHONE")
 # Adresse contenue dans ton QR code Wero personnel : remplace le QR code de virement.
 WERO_LINK = env("WERO_LINK")

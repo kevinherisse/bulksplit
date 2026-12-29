@@ -438,6 +438,10 @@ def test_pay_button_and_announcement(base, monkeypatch):
         monkeypatch.setattr(config, "PAY_URL", "https://pay.example/l?t=k&a={centimes}&d={reference}")
         html = web.get("/").text
         assert "https://pay.example/l?t=k&amp;a=2500&amp;d=" in html and "saisis" not in html
+        monkeypatch.setattr(config, "PAY_NOTE", "Choisis le virement | Valide")
+        html = web.get("/").text
+        assert "<li>Choisis le virement</li><li>Valide</li>" in html
+        assert html.index("Valide</li>") < html.index("https://pay.example")
         for cents in (99, 100_001):
             assert core.pay_link(cents, "A B") == "https://pay.example/l?t=k&d=A%20B" and not core.pay_filled(cents)
         assert "Avance annoncée" in web.post("/paye", data={"cid": 1, "paid": 1}).text
