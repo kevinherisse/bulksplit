@@ -27,8 +27,7 @@
     {% if c.phase != 'ouverte' %}<button class="btn" data-variant="outline" name="step" value="-1">Revenir à l'étape précédente</button>{% endif %}
   </form>{% endif %}
   {% if c.phase == 'commandee' %}<a class="btn" href="/admin/retrait">Liste pour le jour du retrait</a>{% endif %}
-  {% if not invite_url and c.phase in ('ouverte','ajustement') %}<a class="btn" data-variant="outline" href="/admin/utilisateurs">Inviter le groupe avec un lien</a>
-  {% elif share %}<button type="button" class="btn" data-variant="outline" data-share="{{ share }}" data-done="Message copié">Partager dans votre discussion</button>{% endif %}
+  {% if invite_url and c.phase in ('paiement','commandee') %}<button type="button" class="btn" data-variant="outline" data-share="{{ share }}" data-done="Message copié">Partager dans votre discussion</button>{% endif %}
 </section></article>
 {% if phone %}<article class="card" id="iphone"><header><h2>SMS depuis ton téléphone</h2><p>{% if ready %}Lance le raccourci iPhone pour tout envoyer d'un coup, ou écris à chacun depuis ici.{% else %}Écris à chacun depuis ici, sur iPhone comme sur Android. Avec un iPhone, <a class="link" href="/admin/iphone">un raccourci</a> peut tout envoyer d'un coup.{% endif %}</p></header><section><ul class="lines people-list">{% for m in phone %}
   <li><span><strong>{{ m.title }}</strong><br><small>{{ m.sent }} envoyé{{ 's' if m.sent > 1 }}{% if m.todo %}. À prévenir : {{ m.todo|join(', ') }}{% endif %}{% if m.silent %}. Sans numéro : {{ m.silent|join(', ') }}{% endif %}</small></span>
@@ -47,7 +46,14 @@
   {% if c.phase == 'ouverte' %}<details class="add"><summary class="btn" data-variant="outline">+ Ajouter un produit</summary>
     <form method="post" action="/admin/produit" enctype="multipart/form-data" class="stack add"><input type="hidden" name="cid" value="{{ c.id }}">{{ product_fields(none, guess=true) }}<button class="btn">Ajouter</button></form></details>{% endif %}</section></article>{% endif %}
 {% if c.phase != 'commandee' %}<article class="card"><header><h2>Réglages</h2><p>L'ajustement et le paiement s'ouvrent seuls à leur date de début. Le paiement attend que tous les lots soient complets.</p></header><section><form method="post" action="/admin/commande" class="stack"><input type="hidden" name="cid" value="{{ c.id }}">{{ campaign_fields(c) }}
-  <button class="btn" data-variant="outline">Enregistrer</button></form></section></article>{% endif %}
+  <button class="btn" data-variant="outline">Enregistrer</button></form>
+  {% if c.phase in ('ouverte','ajustement') or invite_url %}{% set group = audiences|selectattr('id', 'equalto', c.audience_id)|map(attribute='name')|first %}
+  <details class="more" id="lien" {% if link_open %}open{% endif %}><summary class="btn" data-variant="ghost" data-size="sm">Lien de groupe, pour inviter sans numéro</summary><div class="more stack">
+    <p class="muted">Un seul lien à coller dans une discussion. Chacun donne son prénom et {% if group %}rejoint automatiquement l'audience « {{ group }} »{% else %}rejoint la campagne{% endif %}. Le lien s'arrête à la campagne suivante.</p>
+    {% if invite_url %}<strong class="url">{{ invite_url }}</strong>
+    {% if c.phase in ('ouverte','ajustement') %}<button type="button" class="btn" data-variant="outline" data-share="{{ share }}" data-done="Message copié">Partager l'invitation</button>{% endif %}
+    <form method="post" action="/admin/invitation" class="acts"><button class="btn" data-variant="ghost" data-size="sm" name="action" value="new">Remplacer le lien</button><button class="btn" data-variant="ghost" data-size="sm" name="action" value="off">Désactiver</button></form>
+    {% else %}<form method="post" action="/admin/invitation"><button class="btn" data-variant="outline" name="action" value="new">Créer le lien</button></form>{% endif %}</div></details>{% endif %}</section></article>{% endif %}
 {% if c.phase in ('paiement','commandee') %}<article class="card"><header><h2>Lots à commander</h2></header><section><ul class="lines">
   {% for p in products if p.total %}<li><span><strong>{{ p.name }}</strong><br><small>{% for k, n in p.crates %}{{ n }} × {{ k|qte(p) }}{{ " + " if not loop.last }}{% endfor %}</small></span><span>{{ p.cost|euros }}</span></li>{% endfor %}
   {% if c.shipping %}<li><span>Frais de port</span><span>{{ c.shipping|euros }}</span></li>{% endif %}

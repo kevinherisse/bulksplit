@@ -195,17 +195,17 @@ def join_page(request: Request, token: str):
 
 
 @app.post("/rejoindre/{token}", response_class=HTMLResponse)
-def join(request: Request, token: str, name: str = Form("")):
+def join(request: Request, token: str, name: str = Form(""), phone: str = Form("")):
     if auth.user_for(request.cookies.get(COOKIE)):
         return RedirectResponse("/", 303)
     if not invite.valid(token):
         return page(request, "rejoindre.html", 404, step="dead")
     try:
-        uid = invite.join(token, name)
+        uid = invite.join(token, name, phone)
     except invite.Taken as e:
-        return page(request, "rejoindre.html", 409, step="taken", known=str(e), token=token)
+        return page(request, "rejoindre.html", 409, step="taken", known=str(e), token=token, phone=phone)
     except Refus as e:
-        return page(request, "rejoindre.html", 409, step="join", error=str(e), first_name=name)
+        return page(request, "rejoindre.html", 409, step="join", error=str(e), first_name=name, phone=phone)
     return signed_in(auth.open_session(uid))
 
 
@@ -474,9 +474,9 @@ def act(request, user, tab, fn, *args):
 
 
 @app.get("/admin", response_class=HTMLResponse)
-def admin_campaign(request: Request, depuis: int = 0, user=Depends(admin)):
+def admin_campaign(request: Request, depuis: int = 0, lien: int = 0, user=Depends(admin)):
     if not depuis:
-        return render_admin(request, user)
+        return render_admin(request, user, link_open=bool(lien))
     with db.read() as con:
         rows = core.import_rows(con, depuis)
     return render_admin(request, user, draft={"depuis": depuis if rows else 0, "rows": rows or [BLANK]})
@@ -778,7 +778,8 @@ def api_sms(request: Request, body=Depends(json_body)):
 
 @app.post("/admin/invitation")
 def a_invite(request: Request, action: str = Form(""), user=Depends(admin)):
-    return act(request, user, "utilisateurs", invite.disable if action == "off" else invite.renew)
+    invite.disable() if action == "off" else invite.renew()
+    return RedirectResponse("/admin?lien=1#lien", 303)
 
 
 @app.post("/admin/retour/{claim}")

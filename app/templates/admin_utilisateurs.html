@@ -9,13 +9,7 @@
 <div class="intro"><h1>Utilisateurs</h1></div>
 {% for r in waiting() %}<article class="card ask-back"><header><h2>{{ r.name }} veut revenir</h2><p>Accepte seulement si {{ r.name }} t'a envoyé ce code : <strong>{{ r.code }}</strong>. L'appareil qui l'affiche ouvrira sa commande.</p></header>
 <section><form method="post" action="/admin/retour/{{ r.id }}" class="acts"><button class="btn" name="action" value="oui">Accepter</button><button class="btn" data-variant="outline" name="action" value="non">Refuser</button></form></section></article>{% endfor %}
-<article class="card"><header><h2>Inviter le groupe</h2><p>{% if invite_url %}Un seul lien pour tout le monde : chacun donne son prénom et commande. Ni e-mail, ni numéro, ni code.{% else %}Crée un lien à coller dans votre discussion. Chacun donne son prénom et commande : ni e-mail, ni numéro, ni code.{% endif %}</p></header><section class="stack">
-  {% if invite_url %}<strong class="url">{{ invite_url }}</strong>
-  <button class="btn" data-share="{{ share or 'Salut ! Voici le lien pour nos commandes groupées : ' ~ invite_url }}">Partager l'invitation</button>
-  <details><summary class="btn" data-variant="ghost" data-size="sm">Remplacer ou désactiver le lien</summary><div class="more stack"><p class="muted">Si le lien a trop circulé, remplace-le. Les personnes déjà inscrites gardent leur accès.</p>
-    <form method="post" action="/admin/invitation" class="acts"><button class="btn" data-variant="outline" data-size="sm" name="action" value="new">Remplacer</button><button class="btn" data-variant="ghost" data-size="sm" name="action" value="off">Désactiver</button></form></div></details>
-  {% else %}<form method="post" action="/admin/invitation" class="stack"><button class="btn">Créer le lien d'invitation</button></form>{% endif %}
-</section></article>
+<article class="card"><section><details><summary class="btn">Ajouter quelqu'un</summary><p class="muted more">Seulement avec son accord. Cette personne entrera avec son lien personnel, sans code.</p>{{ user_form(none) }}</details></section></article>
 <article class="card"><section><ul class="lines people-list">{% for u in users %}
   <li><span><strong>{{ u.name }}</strong>{% if u.is_admin %} <span class="badge" data-variant="secondary">admin</span>{% endif %}<br><small>{{ [u.phone, u.email]|select|join(', ') or 'pas de numéro' }}</small></span>
     {% if link_for == u.id %}<div class="stack newlink"><p>Lien personnel de {{ u.name }}, à lui envoyer en privé.</p><strong class="url">{{ link }}</strong><button class="btn" data-share="{{ u.name }}, voici ton lien personnel pour la commande : {{ link }}" data-done="Lien copié">Partager</button></div>{% endif %}
@@ -31,6 +25,5 @@
 <article class="card" id="audiences"><header><h2>Audiences</h2><p>Des listes de personnes à choisir pour une campagne. Les autres ne la voient pas.</p></header><section><ul class="lines people-list">{% for a in audiences %}{% set open = adraft and adraft.id == a.id %}
   <li><span><strong>{{ a.name }}</strong><br><small>{{ users|selectattr('id', 'in', a.people)|map(attribute='name')|join(', ') or 'Personne' }}</small></span><details {% if open %}open{% endif %}><summary class="btn" data-variant="outline" data-size="sm">Modifier</summary>{{ audience_form(adraft if open else a) }}</details></li>{% endfor %}</ul>
   <details {% if adraft and not adraft.id %}open{% endif %}><summary class="btn" data-variant="outline">+ Nouvelle audience</summary>{{ audience_form(adraft if adraft and not adraft.id else {'id': 0, 'name': '', 'people': [], 'new': ''}) }}</details></section></article>
-<article class="card"><section><details><summary class="btn" data-variant="outline">Ajouter quelqu'un</summary><p class="muted more">Seulement avec son accord. Cette personne entrera avec son lien personnel, sans code.</p>{{ user_form(none) }}</details></section></article>
 <article class="card"><header><h2>Données personnelles</h2><p>Texte de la page « Tes données », durées de conservation et contact.</p></header><section><a class="btn" data-variant="outline" href="/admin/donnees">Modifier</a></section></article>
 {% endblock %}

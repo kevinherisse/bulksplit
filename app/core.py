@@ -482,6 +482,7 @@ def new_campaign(name: str, dates: dict | None = None, shipping: tuple[int, str]
                           fields).lastrowid
         con.execute("UPDATE campaigns SET shipping=?, ship_mode=?, phase_at=?, audience_id=? WHERE id=?",
                     (*shipping, time.time(), _audience(con, audience), new))
+        con.execute("DELETE FROM settings WHERE key='join_token'")      # le lien de groupe s'arrête avec sa campagne
         for named, sizes, skin, photo, src, note in ready:
             if photo is None and src:
                 old = con.execute("SELECT data FROM photos WHERE product_id=?", (src,)).fetchone()

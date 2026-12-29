@@ -12,7 +12,7 @@ DEFAULT = """Ce site sert à passer des commandes groupées entre amis. Il ne co
 {organisateur}{contact}.
 
 # Ce qui est gardé
-- Ton prénom, et ton numéro si {organisateur} l'a ajouté pour t'écrire.
+- Ton prénom, et ton numéro si tu l'as donné ou si {organisateur} l'a ajouté pour t'écrire.
 - Ton lien personnel, qui ouvre ton compte sans mot de passe.
 - Pour les organisateurs seulement, une adresse e-mail où recevoir leur code de connexion.
 - Tes quantités, le montant de ta part et si elle est réglée, pour passer et distribuer la commande. Le site ne voit jamais ta carte ni ton compte bancaire.

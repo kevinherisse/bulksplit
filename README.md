@@ -25,7 +25,7 @@ them together until every crate is full. The interface is in French only for now
 - Un pas par produit : on peut partager un paquet en deux, ou un lot de 600 g par 150 g.
 - Une note par produit, par exemple « apporte une bouteille vide » pour l'huile.
 - Clics simultanés sans conflit : deux personnes ne peuvent pas prendre la même dernière place.
-- **Aucun compte à créer** : un lien d'invitation pour tout le groupe, chacun donne son prénom et commande.
+- **Aucun compte à créer** : un lien personnel par SMS, ou un lien de groupe où chacun donne son prénom.
 - Un lien personnel, facultatif, pour revenir depuis un autre appareil.
 - Messages envoyés depuis **ton téléphone**, de ton propre numéro, aux textes modifiables.
 - Les admins se connectent sans mot de passe, par un code reçu par e-mail.

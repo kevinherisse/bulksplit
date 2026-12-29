@@ -1,6 +1,6 @@
 """Accès sans e-mail, téléphone ni mot de passe.
 
-Un lien d'invitation, commun au groupe, permet d'entrer avec un simple prénom. Chacun peut ensuite
+Un lien de groupe, propre à la campagne en cours, permet d'entrer avec un simple prénom. Chacun peut ensuite
 créer son lien personnel pour revenir depuis un autre appareil. Il reste le même jusqu'à son remplacement.
 Sans ce lien, « C'est moi » demande à l'admin de rouvrir le compte sur le nouvel appareil.
 """
@@ -67,10 +67,12 @@ def named(con, name: str) -> list:
     return [u for u in con.execute("SELECT * FROM users WHERE active=1") if _same(u["name"]) == _same(name)]
 
 
-def join(given: str, name: str) -> int:
+def join(given: str, name: str, phone: str = "") -> int:
+    """Crée la personne et l'ajoute à l'audience de la campagne en cours. Le numéro est facultatif."""
     name = clean(name)
     if not any(ch.isalpha() for ch in name):
         raise core.Refus("Entre ton prénom.")
+    phone = core.normalize_phone(phone) if phone.strip() else None
     now = time.time()
     while _recent and _recent[0] < now - 3600:
         _recent.popleft()
@@ -86,10 +88,13 @@ def join(given: str, name: str) -> int:
                              f"ou demande ton lien personnel à {config.ORGANIZER}.")
         c = core.current(con)
         if c and c["phase"] not in ("ouverte", "ajustement"):
-            raise core.Refus("Cette commande est déjà bouclée. Reviens avec ce lien pour la prochaine !")
+            raise core.Refus("Cette commande est déjà bouclée. Demande le lien de la prochaine à " + config.ORGANIZER + ".")
         if con.execute("SELECT COUNT(*) FROM users WHERE active=1").fetchone()[0] >= MAX_PEOPLE:
             raise core.Refus("Le groupe est complet.")
-        uid = con.execute("INSERT INTO users(name) VALUES(?)", (name,)).lastrowid
+        if phone and con.execute("SELECT 1 FROM users WHERE phone=?", (phone,)).fetchone():
+            _recent.append(now)                       # compté : on ne teste pas des numéros à la chaîne
+            raise core.Refus(f"Ce numéro est déjà dans le groupe. Ouvre le lien reçu par SMS, ou vois avec {config.ORGANIZER}.")
+        uid = con.execute("INSERT INTO users(name, phone) VALUES(?,?)", (name, phone)).lastrowid
         if c and c["audience_id"]:
             con.execute("INSERT INTO audience_members VALUES(?,?)", (c["audience_id"], uid))
     _recent.append(now)

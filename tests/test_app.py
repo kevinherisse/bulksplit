@@ -700,11 +700,11 @@ def test_join_with_only_a_first_name(base, monkeypatch):
     with TestClient(main.app) as boss, TestClient(main.app) as web, TestClient(main.app) as other:
         boss.cookies.set(main.COOKIE, admin_session())
         assert web.get("/rejoindre/").status_code == 404 and web.get("/rejoindre/x").status_code == 404
-        assert "Inviter le groupe avec un lien" in boss.get("/admin").text
+        assert "Créer le lien</button>" in boss.get("/admin").text and "Lien de groupe" not in boss.get("/admin/utilisateurs").text
         boss.post("/admin/invitation", data={"action": "new"})
-        assert "Partager dans votre discussion" in boss.get("/admin").text
+        assert "Partager l'invitation" in boss.get("/admin").text
         path = "/rejoindre/" + invite.token()
-        assert path in boss.get("/admin/utilisateurs").text
+        assert path in boss.get("/admin").text
         assert "Ton prénom" in web.get(path).text and web.post(path, data={"name": " 12 "}).status_code == 409
         assert "Oranges" in web.post(path, data={"name": "Zoé"}).text
         uid = q("SELECT id FROM users WHERE name='Zoé'")
@@ -1126,3 +1126,28 @@ def test_next_lot_is_shown_while_open(base):
         assert 'class="crate"' not in html and "9/9 kg" in html and "complet</span>" in html and "1 × 9 kg" in html
         core.unlock(1)
         assert "9/18 kg" in web.get("/").text
+
+
+def test_group_link_belongs_to_the_campaign(base):
+    invite._recent.clear()
+    aid = q("SELECT COALESCE(MAX(id),0) FROM audiences") + 1
+    with db.write() as con:
+        con.execute("INSERT INTO audiences VALUES(?, 'Voisins')", (aid,))
+        con.execute("UPDATE campaigns SET audience_id=?", (aid,))
+    with TestClient(main.app) as boss, TestClient(main.app) as web:
+        boss.cookies.set(main.COOKIE, admin_session())
+        html = boss.post("/admin/invitation", data={"action": "new"}).text
+        path = "/rejoindre/" + invite.token()
+        assert path in html and 'id="lien" open' in html and "l'audience « Voisins »" in html
+        assert path not in boss.get("/admin/utilisateurs").text
+        assert "pas valide" in web.post(path, data={"name": "Léa", "phone": "12"}).text
+        assert "déjà dans le groupe" in web.post(path, data={"name": "Léa", "phone": "06 00 00 01 01"}).text
+        assert "Oranges" in web.post(path, data={"name": "Léa", "phone": "06 12 34 56 78"}).text
+        assert q("SELECT phone FROM users WHERE name='Léa'") == "+33612345678"
+        assert q("SELECT COUNT(*) FROM audience_members WHERE audience_id=?", aid) == 1
+        with db.write() as con:
+            con.execute("UPDATE campaigns SET phase='commandee'")
+        core.new_campaign("Suivante")
+        assert not invite.token() and web.get(path, follow_redirects=False).status_code == 303
+        web.cookies.clear()
+        assert "ne marche plus" in web.get(path).text
