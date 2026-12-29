@@ -1112,3 +1112,17 @@ def test_note_for_participants(base):
         core.change_qty(q("SELECT id FROM users WHERE is_admin=1"), 2, -1)
         web.post("/admin/produit", data={**form, "part_n": ""})
         assert q("SELECT step FROM products WHERE id=2") == 100
+
+
+def test_next_lot_is_shown_while_open(base):
+    take(1, 9)
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, auth.open_session(1))
+        html = web.get("/").text
+        assert html.count('class="pile"') == 1 and html.count('<i class=""></i>') == 9 and "9/18 kg" in html
+        assert "compte rond" not in html and "1 × 9 kg" not in html and "Ajouter 1 kg" in html
+        core.move_phase(1, "ouverte", 1)                                          # verrouillé : plus de lot vide
+        html = web.get("/").text
+        assert 'class="crate"' not in html and "9/9 kg" in html and "complet</span>" in html and "1 × 9 kg" in html
+        core.unlock(1)
+        assert "9/18 kg" in web.get("/").text

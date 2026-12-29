@@ -14,7 +14,7 @@
   {% if p.shared %}<div class="fill">
     <div class="crates" role="img" aria-label="{{ p.total|qte(p) }} sur {{ p.target|qte(p) }}, dont {{ p.mine|qte(p) }} pour toi">
       {% if p.full %}<span class="boxes">{% for _ in range(p.full) %}<span class="pile"><i></i><i></i><i></i></span>{% endfor %}</span>{% endif %}
-      {% if p.rest or not p.full %}{% if p.size <= 60 %}<div class="crate">
+      {% if p.rest or not p.full or p.again %}{% if p.size <= 60 %}<div class="crate">
         {%- for i in range(p.size) %}<i class="{{ 'me' if i < p.rest_mine else 'in' if i < p.rest else '' }}"></i>{% endfor -%}
       </div>{% else %}<progress max="{{ p.size }}" value="{{ p.rest }}">{{ p.rest }}</progress>{% endif %}{% endif %}
     </div>
@@ -23,9 +23,8 @@
   {% if p.shared or p.formats|length > 1 %}<p class="sizes">{{ lots(p) }}{% if p.step != p.base %}, à prendre par {{ 1|qte(p) }}{% endif %}</p>{% endif %}
   {% if p.note %}<p class="note">{{ p.note }}</p>{% endif %}
   {% if p.locked %}<p class="state"><span class="badge ok">complet</span></p>
-  {% elif p.total and p.ok and p.shared %}<p class="state"><span class="badge" data-variant="secondary">compte rond</span></p>
   {% elif c.phase == 'ajustement' and p.total and not p.ok %}<p class="state"><strong>Il manque {{ p.missing|qte(p) }}</strong>{% if p.excess < p.total %}, ou {{ p.excess|qte(p) }} de trop{% endif %}</p>{% endif %}
-  {% if p.total and p.ok and (p.shared or c.phase == 'ajustement') %}<p class="plan">{% for k, n in p.crates %}{{ n }} × {{ k|qte(p) }}{{ ' + ' if not loop.last }}{% endfor %} = {{ p.cost|euros }}{% if not p.locked and c.phase == 'ajustement' %}. Vous pouvez encore ajuster.{% endif %}</p>{% endif %}
+  {% if p.total and p.ok and c.phase == 'ajustement' %}<p class="plan">{% for k, n in p.crates %}{{ n }} × {{ k|qte(p) }}{{ ' + ' if not loop.last }}{% endfor %} = {{ p.cost|euros }}{% if not p.locked and c.phase == 'ajustement' %}. Vous pouvez encore ajuster.{% endif %}</p>{% endif %}
   {% if p.undo %}<form method="post" action="/annuler" class="undo"><input type="hidden" name="product" value="{{ p.id }}">
     <span>Lot complété !</span><button class="btn" data-variant="outline" data-size="sm">Annuler</button></form>{% endif %}
 </article>

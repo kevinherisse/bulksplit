@@ -679,7 +679,12 @@ def board(con, uid: int) -> dict:
         total, sizes = sum(r["qty"] for r in rows), formats(con, p["id"])
         steps = in_steps(sizes, p["step"], p["base"])
         mine = next((r["qty"] for r in rows if r["id"] == uid), 0)
-        products.append({**dict(p), **fill(steps, total), **picture(max(steps), total, mine),
+        plan, drawing = fill(steps, total), picture(max(steps), total, mine)
+        # Lots pleins mais produit encore ouvert : on montre déjà le lot suivant, vide, pour inviter à continuer.
+        again = not p["locked"] and drawing["full"] and not drawing["rest"]
+        if again:
+            plan["target"] += max(steps)
+        products.append({**dict(p), **plan, **drawing, "again": again,
                          "shared": min(steps) > 1,
                          "total": total, "formats": list(sizes.items()), "unit_price": unit_price(sizes), "mine": mine,
                          "undo": bool(p["locked"]) and p["lock_user"] == uid and c["phase"] == "ajustement"
