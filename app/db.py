@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS sessions(
 CREATE TABLE IF NOT EXISTS claims(
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
   secret_hash TEXT NOT NULL UNIQUE, code TEXT NOT NULL, created_at REAL NOT NULL,
-  ok INTEGER NOT NULL DEFAULT 0);
+  ok INTEGER NOT NULL DEFAULT 0, campaign_id INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS campaigns(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, order_start TEXT NOT NULL DEFAULT '',
   order_end TEXT NOT NULL DEFAULT '',
@@ -35,7 +35,8 @@ CREATE TABLE IF NOT EXISTS campaigns(
   ship_mode TEXT NOT NULL DEFAULT 'egal' CHECK(ship_mode IN ('egal','montant')),
   phase TEXT NOT NULL DEFAULT 'ouverte'
     CHECK(phase IN ('ouverte','ajustement','paiement','commandee')),
-  phase_at REAL NOT NULL DEFAULT 0);
+  phase_at REAL NOT NULL DEFAULT 0,
+  join_token TEXT NOT NULL DEFAULT '');        -- lien de groupe de cette campagne, vide = aucun
 CREATE TABLE IF NOT EXISTS audiences(id INTEGER PRIMARY KEY, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audience_members(
   audience_id INTEGER NOT NULL REFERENCES audiences(id),
@@ -133,6 +134,14 @@ def init() -> None:
     # 0 = tout le monde.
     if "audience_id" not in [r["name"] for r in con.execute("PRAGMA table_info(campaigns)")]:
         con.execute("ALTER TABLE campaigns ADD COLUMN audience_id INTEGER NOT NULL DEFAULT 0")
+    # Plusieurs campagnes à la fois : le lien de groupe appartient à l'une d'elles.
+    if "join_token" not in [r["name"] for r in con.execute("PRAGMA table_info(campaigns)")]:
+        con.execute("ALTER TABLE campaigns ADD COLUMN join_token TEXT NOT NULL DEFAULT ''")
+    con.execute("UPDATE campaigns SET join_token=(SELECT value FROM settings WHERE key='join_token')"
+                " WHERE id=(SELECT MAX(id) FROM campaigns) AND EXISTS(SELECT 1 FROM settings WHERE key='join_token')")
+    con.execute("DELETE FROM settings WHERE key='join_token'")
+    if "campaign_id" not in [r["name"] for r in con.execute("PRAGMA table_info(claims)")]:
+        con.execute("ALTER TABLE claims ADD COLUMN campaign_id INTEGER NOT NULL DEFAULT 0")
     # Pas de partage : 1 unité jusque-là, les quantités déjà prises restent justes.
     if "step" not in [r["name"] for r in con.execute("PRAGMA table_info(products)")]:
         con.execute("ALTER TABLE products ADD COLUMN step INTEGER NOT NULL DEFAULT 100 CHECK(step > 0)")

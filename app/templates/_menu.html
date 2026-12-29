@@ -1,0 +1,9 @@
+{# Menu principal : barre en bas de l'écran sur téléphone, en haut sur ordinateur. #}
+{% set wait = waiting()|length if user.is_admin else 0 %}
+{% set items = [('commandes', '/', 'Commandes', '<path d="M4.5 9.5h15L18 20H6zM8.5 9.5 11 4M15.5 9.5 13 4"/>')] %}
+{% if user.is_admin %}{% set items = items + [
+  ('gerer', '/admin', 'Gérer', '<path d="M6 4.5h12v16H6zM9.5 4.5v-1h5v1M9 10h6M9 14h6"/>'),
+  ('utilisateurs', '/admin/utilisateurs', 'Utilisateurs', '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-4 2.8-6 6.500-6s6.500 2 6.500 6M15.500 4.800a3.500 3.500 0 0 1 0 6.400M18 14.600c2.300.8 3.500 2.600 3.500 5.400"/>'),
+  ('sms', '/admin/iphone', 'SMS', '<path d="M4 5h16v11h-9l-4.500 4v-4H4z"/>')] %}{% endif %}
+{% set items = items + [('compte', '/moi', 'Compte', '<circle cx="12" cy="8" r="4"/><path d="M4 20.500c0-4 3.500-6.500 8-6.500s8 2.500 8 6.500"/>')] %}
+<nav class="menu" aria-label="Menu">{% for key, url, name, icon in items %}<a href="{{ url }}" {% if key == nav %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true">{{ icon|safe }}</svg><span>{{ name }}</span>{% if key == 'utilisateurs' and wait %}<b class="bubble" aria-label="{{ wait }} en attente">{{ wait }}</b>{% endif %}</a>{% endfor %}</nav>

@@ -11,4 +11,5 @@
   {% if user.is_admin %}<p class="muted">Pour effacer un compte admin, demande à un autre admin de le retirer.</p>
   {% else %}<form method="post" action="/moi/effacer" data-confirm="Effacer définitivement ton prénom et ton numéro ? Tu ne pourras plus te connecter."><button class="btn" data-variant="destructive">Effacer mon compte</button></form>{% endif %}
 </section></article>
+<form method="post" action="/deconnexion" class="stack" {% if not user.key_hash and not user.is_admin %}data-confirm="Sans lien personnel, tu ne pourras pas revenir sur ta commande. Crée-le d'abord ci-dessus. Quitter quand même ?"{% endif %}><button class="btn" data-variant="outline">Me déconnecter de cet appareil</button></form>
 {% endblock %}

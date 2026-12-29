@@ -43,19 +43,38 @@ def parse_price(raw: str) -> int:
     return int(euros) * 100 + int(cents.ljust(2, "0") or 0)
 
 
-def current(con):
+RECENT = 60 * 86400     # au-delà, une commande passée dont le retrait n'est pas coché ne s'affiche plus d'office
+
+
+def latest(con):
     return con.execute("SELECT * FROM campaigns ORDER BY id DESC LIMIT 1").fetchone()
 
 
-def site_name() -> str:
-    """Nom du site : SITE_NAME, sinon celui de la campagne en cours."""
-    return config.SITE_NAME or order_name()
+def running(con) -> list:
+    """Campagnes à suivre : celles en cours, et les récentes dont il reste des produits à remettre."""
+    return [c for c in con.execute("SELECT * FROM campaigns ORDER BY id DESC").fetchall() if c["phase"] != "commandee"
+            or c["phase_at"] > time.time() - RECENT and any(not s["delivered"] for s in shares(con, c["id"]))]
 
 
-def order_name() -> str:
-    with db.read() as con:
-        c = current(con)
+def visible(con, uid: int) -> list:
+    """Campagnes de cette personne : en cours, ou avec des produits à récupérer. À défaut, sa dernière."""
+    rows = [c for c in con.execute("SELECT * FROM campaigns ORDER BY id DESC").fetchall()
+            if concerned(con, c["audience_id"], c["id"], uid)]
+    return [c for c in rows if c["phase"] != "commandee" or c["phase_at"] > time.time() - RECENT
+            and any(s["id"] == uid and not s["delivered"] for s in shares(con, c["id"]))] or rows[:1]
+
+
+def title(c) -> str:
     return f"Commande «\u00a0{c['name']}\u00a0»" if c else "Commande groupée"
+
+
+def site_name() -> str:
+    """Nom du site : SITE_NAME, sinon celui de la campagne. À plusieurs, un nom neutre : chacune a son audience."""
+    if config.SITE_NAME:
+        return config.SITE_NAME
+    with db.read() as con:
+        now = con.execute("SELECT * FROM campaigns WHERE phase<>'commandee'").fetchall()
+        return "Commandes groupées" if len(now) > 1 else title(now[0] if now else latest(con))
 
 
 def members(con, c) -> list:
@@ -464,8 +483,8 @@ def import_rows(con, cid: int) -> list[dict]:
 
 
 def new_campaign(name: str, dates: dict | None = None, shipping: tuple[int, str] = (0, "egal"),
-                 products: list[dict] = (), audience: int = 0) -> None:
-    """Ouvre une campagne avec ses produits : tout est créé, ou rien.
+                 products: list[dict] = (), audience: int = 0) -> int:
+    """Ouvre une campagne avec ses produits : tout est créé, ou rien. Les autres continuent. Renvoie son numéro.
 
     `src` est le produit d'origine s'il est importé : sa photo est reprise si `photo` vaut None.
     """
@@ -475,19 +494,16 @@ def new_campaign(name: str, dates: dict | None = None, shipping: tuple[int, str]
               _look(p["name"], p.get("emoji"), p.get("color")), p.get("photo"), p.get("src"),
               p.get("note", "")) for p in products]
     with db.write() as con:
-        c = current(con)
-        if c and c["phase"] != "commandee":
-            raise Refus("Termine d'abord la campagne en cours.")
         new = con.execute(f"INSERT INTO campaigns(name,{','.join(DATES)}) VALUES(?,?,?,?,?,?,?,?)",
                           fields).lastrowid
         con.execute("UPDATE campaigns SET shipping=?, ship_mode=?, phase_at=?, audience_id=? WHERE id=?",
                     (*shipping, time.time(), _audience(con, audience), new))
-        con.execute("DELETE FROM settings WHERE key='join_token'")      # le lien de groupe s'arrête avec sa campagne
         for named, sizes, skin, photo, src, note in ready:
             if photo is None and src:
                 old = con.execute("SELECT data FROM photos WHERE product_id=?", (src,)).fetchone()
                 photo = old and old["data"]
             _insert_product(con, new, *named, sizes, *skin, photo, note)
+    return new
 
 
 def edit_campaign(cid: int, name: str, dates: dict, shipping: tuple[int, str] | None = None,
@@ -515,15 +531,36 @@ def sync() -> None:
     Si une condition manque (caisse incomplète, aucune commande), rien ne bouge :
     l'organisateur tranche.
     """
-    for _ in range(2):
-        with db.read() as con:
-            c = current(con)
-        if not c or not next_start(c) or today() < next_start(c):
-            return
-        try:
-            move_phase(c["id"], c["phase"], 1)
-        except Refus:
-            return
+    with db.read() as con:
+        ids = [r["id"] for r in con.execute("SELECT id FROM campaigns WHERE phase IN ('ouverte','ajustement')")]
+    for cid in ids:                                    # une campagne bloquée ne retient pas les autres
+        for _ in range(2):
+            with db.read() as con:
+                c = con.execute("SELECT * FROM campaigns WHERE id=?", (cid,)).fetchone()
+            if not c or not next_start(c) or today() < next_start(c):
+                break
+            try:
+                move_phase(cid, c["phase"], 1)
+            except Refus:
+                break
+
+
+def wipe(con, cid: int) -> None:
+    """Supprime une campagne et tout ce qui s'y rattache."""
+    con.execute("DELETE FROM orders WHERE product_id IN (SELECT id FROM products WHERE campaign_id=?)", (cid,))
+    for table in ("payments", "announcements", "phone_sends", "claims", "products"):
+        con.execute(f"DELETE FROM {table} WHERE campaign_id=?", (cid,))
+    con.execute("DELETE FROM campaigns WHERE id=?", (cid,))
+
+
+def delete_campaign(cid: int) -> None:
+    with db.write() as con:
+        if _campaign(con, cid)["phase"] == "commandee":
+            raise Refus("Une commande passée s'efface toute seule, après la durée choisie dans « Données personnelles ».")
+        if con.execute("SELECT 1 FROM payments WHERE campaign_id=:c UNION"
+                       " SELECT 1 FROM announcements WHERE campaign_id=:c", {"c": cid}).fetchone():
+            raise Refus("Des paiements sont déjà annoncés ou cochés : annule-les d'abord.")
+        wipe(con, cid)
 
 
 def move_phase(cid: int, frm: str, step: int) -> None:
@@ -667,11 +704,21 @@ def picture(size: int, total: int, mine: int) -> dict:
     return {"size": size, "full": n, "rest": rest, "rest_mine": min(mine, rest)}
 
 
-def board(con, uid: int) -> dict:
-    """Tout ce qu'il faut pour afficher la commande en cours."""
-    c = current(con)
+def of_product(pid: int) -> int:
+    """Campagne d'un produit, 0 s'il n'existe plus."""
+    with db.read() as con:
+        r = con.execute("SELECT campaign_id FROM products WHERE id=?", (pid,)).fetchone()
+    return r["campaign_id"] if r else 0
+
+
+EMPTY = {"c": None, "products": [], "mine": None, "shares": []}
+
+
+def board(con, uid: int, c=None) -> dict:
+    """Tout ce qu'il faut pour afficher une commande : `c`, sinon la première de cette personne."""
+    c = c or next(iter(visible(con, uid)), None)
     if not c or not concerned(con, c["audience_id"], c["id"], uid):
-        return {"c": None, "products": [], "mine": None, "shares": []}
+        return EMPTY
     products = []
     for p in con.execute("SELECT p.*, COALESCE(ph.tag, '') AS photo FROM products p"
                          " LEFT JOIN photos ph ON ph.product_id=p.id"

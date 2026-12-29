@@ -1,3 +1,5 @@
+if (/[?&]fait=1/.test(location.search))       // le message « enregistré » ne revient pas au rechargement
+  history.replaceState(null, '', location.pathname + location.search.replace(/[?&]fait=1/, '').replace(/^&/, '?') + location.hash);
 // Sans JavaScript tout marche quand même ; ici on évite juste de recharger la page.
 const live = document.getElementById('live');
 let shown = '', seq = 0, busy = 0, hold = 0;
@@ -28,7 +30,7 @@ if (live) {
   const refresh = async () => {
     if (busy || document.hidden || Date.now() < hold) return;
     const n = ++seq;
-    try { await show(await fetch('/vue'), n); } catch { /* prochain essai dans 3 s */ }
+    try { await show(await fetch('/vue?c=' + (live.dataset.c || 0)), n); } catch { /* prochain essai dans 3 s */ }
   };
   setInterval(refresh, 3000);
   document.addEventListener('visibilitychange', refresh);
@@ -114,3 +116,5 @@ if (sends) sends.addEventListener('click', e => {
   };
   note(li, undo).then(() => done(!undo)).catch(() => { state.textContent = "Pas noté : vérifie ta connexion, puis recommence."; });
 });
+// On arrive directement au bon endroit ; le défilement doux ne sert qu'ensuite, quand on touche un lien.
+addEventListener('load',()=>setTimeout(()=>document.documentElement.classList.add('ready'),300));

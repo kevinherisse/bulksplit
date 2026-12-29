@@ -69,7 +69,7 @@ l'interface, avec le bouton « Gérer » : produits, dates, personnes, textes de
 
 ### Accès par lien
 
-Dans « Utilisateurs », crée le lien d'invitation et colle-le dans votre discussion. À savoir :
+Dans « Gérer », ouvre la campagne puis « Réglages », crée le lien de groupe et colle-le dans votre discussion. À savoir :
 
 - Qui a le lien peut entrer tant que la commande est ouverte. S'il circule trop, remplace-le : les inscrits gardent leur accès.
 - Un prénom déjà pris est refusé, pour que personne ne prenne la place d'un autre.
@@ -77,17 +77,22 @@ Dans « Utilisateurs », crée le lien d'invitation et colle-le dans votre discu
 - Un lien personnel ouvre le compte de quelqu'un, comme une clé. Il reste le même jusqu'à son remplacement et n'ouvre jamais un compte admin. Il est enregistré dans la base : protège tes sauvegardes.
 - Le site n'écrit à personne tout seul. Sans numéro, le bouton « Partager dans votre discussion » prépare le message.
 
+### Plusieurs campagnes à la fois
+
+Dans « Gérer », « + Nouvelle campagne » en ajoute une sans toucher aux autres. Chacune a ses produits, son audience, ses dates, ses SMS et son lien.
+Avec une seule commande en cours, on y arrive directement. Avec plusieurs, on choisit dans une liste.
+
 ### Audiences
 
 Dans « Utilisateurs », crée des listes (famille, collègues…) et choisis-en une pour la campagne. Les autres ne la voient pas et ne reçoivent rien.
-Qui entre par le lien d'invitation rejoint l'audience de la campagne en cours.
+Chaque campagne a son lien de groupe, dans ses réglages : qui entre par ce lien rejoint l'audience de cette campagne.
 
 ### SMS depuis ton téléphone
 
 Sur iPhone, l'onglet « SMS » donne à chaque admin sa propre clé et un raccourci Apple à installer. Il demande la campagne et le message, puis envoie les SMS de ton numéro, avec le lien personnel de chacun.
 
 - Tout passe par `POST /api/sms`, en JSON : `{}` donne les campagnes, `{"campagne"}` les messages, `{"campagne", "etape"}` les SMS, `{"envoye"}` note un envoi.
-- **Android, ou sans rien installer** : dans « Campagne », « Écrire à… » ouvre chaque SMS tout prêt dans l'appli de messages. Il reste à appuyer sur Envoyer.
+- **Android, ou sans rien installer** : dans « Gérer », puis la campagne, « Écrire à… » ouvre chaque SMS tout prêt dans l'appli de messages. Il reste à appuyer sur Envoyer.
 - Le raccourci est écrit en [Cherri](https://cherrilang.org) dans `raccourci/`. Change l'adresse du site, compile avec `cherri bulksplit.cherri --skip-sign`, signe sur un Mac avec `signer-sur-mac.sh`, puis remplace `app/raccourci/bulksplit.shortcut`. Il ne contient aucune clé.
 - La clé ne change ni les étapes ni les commandes, mais elle lit les numéros et les liens des personnes à prévenir. Ne partage pas le raccourci.
 
@@ -128,9 +133,7 @@ Les idées et corrections sont bienvenues, par ticket ou pull request. Ajoute un
 
 ## Limites
 
-- Quantités entières, sans demi-kilo.
 - Paiements confirmés à la main : aucun compte bancaire n'est lu.
-- Une seule campagne à la fois.
 - Interface en français.
 
 Si tu l'héberges, tu es responsable des données de ton groupe. Le texte de la page « Tes données »

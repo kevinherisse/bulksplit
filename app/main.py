@@ -58,7 +58,7 @@ def jour(iso: str) -> str:
 
 tpl.env.filters |= {"euros": euros, "qte": core.amount, "mesure": core.measure, "jour": jour,
                     "iban": lambda s: " ".join(re.findall(".{1,4}", s.replace(" ", "")))}
-tpl.env.globals |= {"PHASES": core.PHASES, "step_form": core.step_form, "progress": core.progress, "lots": core.lots, "LABELS": core.LABELS, "WINDOWS": core.WINDOWS,
+tpl.env.globals |= {"PHASES": core.PHASES, "titre": core.title, "step_form": core.step_form, "progress": core.progress, "lots": core.lots, "LABELS": core.LABELS, "WINDOWS": core.WINDOWS,
                     "window": core.window, "pay_link": core.pay_link, "pay_filled": core.pay_filled, "closed_reason": core.closed_reason, "config": config,
                     "waiting": invite.waiting}
 
@@ -102,11 +102,15 @@ def admin(user=Depends(me)):
 
 
 def page(request, name, status=200, **ctx):
-    return tpl.TemplateResponse(request, name, {"site_name": core.site_name(), "order_name": core.order_name(), **ctx}, status_code=status)
+    return tpl.TemplateResponse(request, name, {"site_name": core.site_name(), **ctx}, status_code=status)
 
 
-def signed_in(token: str):
-    return keep_cookie(RedirectResponse("/", 303), token)
+def order_url(cid: int) -> str:
+    return f"/?c={cid}" if cid else "/"
+
+
+def signed_in(token: str, cid: int = 0):
+    return keep_cookie(RedirectResponse(order_url(cid), 303), token)
 
 
 def keep_cookie(r, token: str):
@@ -186,27 +190,35 @@ def link_use(request: Request, link: str):
 
 @app.get("/rejoindre/{token}", response_class=HTMLResponse)
 def join_page(request: Request, token: str):
-    if auth.user_for(request.cookies.get(COOKIE)):
-        return RedirectResponse("/", 303)
+    c, user = invite.campaign(token), auth.user_for(request.cookies.get(COOKIE))
+    if user:
+        if not c or invite.knows(c, user["id"]):
+            return RedirectResponse(order_url(c["id"] if c else 0), 303)
+        return page(request, "rejoindre.html", step="add", user=user, c=c)
     if invite.asking(request.cookies.get(ASK)):
         return RedirectResponse("/retour", 303)
-    ok = invite.valid(token)
-    return page(request, "rejoindre.html", 200 if ok else 404, step="join" if ok else "dead")
+    return page(request, "rejoindre.html", 200 if c else 404, step="join" if c else "dead", c=c)
 
 
 @app.post("/rejoindre/{token}", response_class=HTMLResponse)
 def join(request: Request, token: str, name: str = Form(""), phone: str = Form("")):
-    if auth.user_for(request.cookies.get(COOKIE)):
-        return RedirectResponse("/", 303)
-    if not invite.valid(token):
+    c, user = invite.campaign(token), auth.user_for(request.cookies.get(COOKIE))
+    if not c:
         return page(request, "rejoindre.html", 404, step="dead")
+    if user:                                              # déjà connu : une campagne de plus
+        try:
+            if not invite.knows(c, user["id"]):
+                invite.enter(token, user["id"])
+        except Refus as e:
+            return page(request, "rejoindre.html", 409, step="add", user=user, c=c, error=str(e))
+        return RedirectResponse(order_url(c["id"]), 303)
     try:
         uid = invite.join(token, name, phone)
     except invite.Taken as e:
-        return page(request, "rejoindre.html", 409, step="taken", known=str(e), token=token, phone=phone)
+        return page(request, "rejoindre.html", 409, step="taken", known=str(e), token=token, phone=phone, c=c)
     except Refus as e:
-        return page(request, "rejoindre.html", 409, step="join", error=str(e), first_name=name, phone=phone)
-    return signed_in(auth.open_session(uid))
+        return page(request, "rejoindre.html", 409, step="join", error=str(e), first_name=name, phone=phone, c=c)
+    return signed_in(auth.open_session(uid), c["id"])
 
 
 @app.post("/rejoindre/{token}/moi", response_class=HTMLResponse)
@@ -216,12 +228,12 @@ def ask_back(request: Request, token: str, name: str = Form("")):
     r = RedirectResponse("/retour", 303)
     if invite.asking(request.cookies.get(ASK)):          # double appui : une seule demande
         return r
-    if not invite.valid(token):
+    if not (c := invite.campaign(token)):
         return page(request, "rejoindre.html", 404, step="dead")
     try:
         secret = invite.ask_back(token, name)
     except Refus as e:
-        return page(request, "rejoindre.html", 409, step="join", error=str(e), first_name=name)
+        return page(request, "rejoindre.html", 409, step="join", error=str(e), first_name=name, c=c)
     r.set_cookie(ASK, secret, max_age=invite.CLAIM_TTL, httponly=True, samesite="lax",
                  secure=config.BASE_URL.startswith("https"))
     return r
@@ -237,7 +249,7 @@ def back_page(request: Request):
     if claim and not claim["ok"]:
         return page(request, "rejoindre.html", step="wait", claim=claim)
     if claim and (uid := invite.come_back(secret)):
-        r = signed_in(auth.open_session(uid))
+        r = signed_in(auth.open_session(uid), claim["campaign_id"])
     else:
         r = page(request, "rejoindre.html", 404, step="refused")
     r.delete_cookie(ASK)
@@ -246,23 +258,26 @@ def back_page(request: Request):
 
 @app.post("/retour/annuler")
 def back_cancel(request: Request):
+    claim = invite.asking(request.cookies.get(ASK))
     invite.cancel(request.cookies.get(ASK))
-    r = RedirectResponse(invite.url() or "/connexion", 303)
+    r = RedirectResponse(claim and invite.url(claim["campaign_id"]) or "/connexion", 303)
     r.delete_cookie(ASK)
     return r
 
 
 @app.get("/acces/{key}", response_class=HTMLResponse)
-def access_page(request: Request, key: str):
+def access_page(request: Request, key: str, c: int = 0):
     # Un appui reste nécessaire : l'aperçu d'une messagerie n'ouvre pas de session.
-    u = invite.owner(key)
+    u, now = invite.owner(key), auth.user_for(request.cookies.get(COOKIE))
+    if u and now and u["id"] == now["id"]:               # déjà connecté ici : droit à la commande
+        return RedirectResponse(order_url(c), 303)
     return page(request, "rejoindre.html", 200 if u else 404, step="back" if u else "dead", owner=u)
 
 
 @app.post("/acces/{key}", response_class=HTMLResponse)
-def access(request: Request, key: str):
+def access(request: Request, key: str, c: int = 0):
     if u := invite.owner(key):
-        return signed_in(auth.open_session(u["id"]))
+        return signed_in(auth.open_session(u["id"]), c)
     return page(request, "rejoindre.html", 404, step="dead")
 
 
@@ -278,12 +293,12 @@ def logout(request: Request):
 
 @app.get("/confidentialite", response_class=HTMLResponse)
 def privacy_page(request: Request):
-    return page(request, "confidentialite.html", user=auth.user_for(request.cookies.get(COOKIE)), tab="aide",
+    return page(request, "confidentialite.html", user=auth.user_for(request.cookies.get(COOKIE)), nav="",
                 policy=policy.blocks())
 
 
 def render_me(request, user, error="", status=200, link=""):
-    return page(request, "moi.html", status, user=user, error=error, tab="moi", link=link)
+    return page(request, "moi.html", status, user=user, error=error, nav="compte", link=link)
 
 
 @app.get("/moi", response_class=HTMLResponse)
@@ -324,33 +339,45 @@ def my_erase(request: Request, user=Depends(me)):
 
 # --- Commande ----------------------------------------------------------------
 
-def render_board(request, user, name="board.html", status=200, error=""):
+def render_board(request, user, name="board.html", status=200, error="", cid=0):
+    """La commande `cid`. Sans numéro : la seule qui concerne la personne, ou la liste s'il y en a plusieurs."""
     core.sync()
     with db.read() as con:
-        data = core.board(con, user["id"])
-    return page(request, name, status, user=user, error=error, **data)
+        rows = core.visible(con, user["id"])
+        c = con.execute("SELECT * FROM campaigns WHERE id=?", (cid,)).fetchone() if cid else None
+        if c and not core.concerned(con, c["audience_id"], c["id"], user["id"]):
+            c = None
+        if not c and not cid and (len(rows) == 1 or name == "_live.html"):
+            c = next(iter(rows), None)
+        if not c and rows and name == "board.html":
+            return page(request, "commandes.html", status, user=user, error=error, nav="commandes",
+                        orders=[core.board(con, user["id"], x) for x in rows])
+        data = core.board(con, user["id"], c) if c else core.EMPTY
+    return page(request, name, status, user=user, error=error, nav="commandes",
+                several=any(x["id"] != c["id"] for x in rows) if c else False, **data)
 
 
 @app.get("/", response_class=HTMLResponse)
-def home(request: Request, user=Depends(me)):
-    r, token = render_board(request, user), request.cookies.get(COOKIE)
+def home(request: Request, c: int = 0, user=Depends(me)):
+    r, token = render_board(request, user, cid=c), request.cookies.get(COOKIE)
     return keep_cookie(r, token) if auth.renew(token) else r
 
 
 @app.get("/vue", response_class=HTMLResponse)
-def live(request: Request, user=Depends(me)):
-    return render_board(request, user, "_live.html")
+def live(request: Request, c: int = 0, user=Depends(me)):
+    return render_board(request, user, "_live.html", cid=c)
 
 
 @app.post("/ajuster", response_class=HTMLResponse)
 def adjust(request: Request, product: int = Form(...), delta: int = Form(...), user=Depends(me)):
     name = "_live.html" if request.headers.get("x-live") else "board.html"
     core.sync()
+    cid = core.of_product(product)
     try:
         core.change_qty(user["id"], product, delta)
     except Refus as e:
-        return render_board(request, user, name, 409, str(e))
-    return render_board(request, user, name)
+        return render_board(request, user, name, 409, str(e), cid)
+    return render_board(request, user, name, cid=cid)
 
 
 def uploaded(file: UploadFile | None) -> bytes | None:
@@ -372,11 +399,12 @@ def picture_response(data: bytes) -> Response:
 @app.post("/annuler", response_class=HTMLResponse)
 def cancel(request: Request, product: int = Form(...), user=Depends(me)):
     name = "_live.html" if request.headers.get("x-live") else "board.html"
+    cid = core.of_product(product)
     try:
         core.undo(user["id"], product)
     except Refus as e:
-        return render_board(request, user, name, 409, str(e))
-    return render_board(request, user, name)
+        return render_board(request, user, name, 409, str(e), cid)
+    return render_board(request, user, name, cid=cid)
 
 
 @app.post("/paye", response_class=HTMLResponse)
@@ -385,14 +413,17 @@ def paid(request: Request, cid: int = Form(...), paid: int = Form(...), user=Dep
     try:
         core.announce(user["id"], cid, bool(paid))
     except Refus as e:
-        return render_board(request, user, name, 409, str(e))
-    return render_board(request, user, name)
+        return render_board(request, user, name, 409, str(e), cid)
+    return render_board(request, user, name, cid=cid)
 
 
 @app.get("/photo/{pid}")
 def photo_file(pid: int, user=Depends(me)):
     with db.read() as con:
-        row = con.execute("SELECT data FROM photos WHERE product_id=?", (pid,)).fetchone()
+        row = con.execute("SELECT data, c.id, audience_id FROM photos ph JOIN products p ON p.id=ph.product_id"
+                          " JOIN campaigns c ON c.id=p.campaign_id WHERE product_id=?", (pid,)).fetchone()
+        if row and not core.concerned(con, row["audience_id"], row["id"], user["id"]):
+            row = None
     if not row:
         return PlainTextResponse("Pas de photo.", 404)
     return picture_response(row["data"])
@@ -400,27 +431,39 @@ def photo_file(pid: int, user=Depends(me)):
 
 # --- Administration ----------------------------------------------------------
 
-TABS = {"campagne": "/admin", "utilisateurs": "/admin/utilisateurs",
-        "sms": "/admin/iphone"}
+NAV = {"utilisateurs": "utilisateurs", "donnees": "utilisateurs", "iphone": "sms"}      # sinon : « Gérer »
 
 
-def render_admin(request, user, tab="campagne", error="", done="", status=200, **extra):
+def admin_url(cid: int = 0, part: str = "", anchor: str = "", done: bool = False) -> str:
+    """Page d'une campagne, sur la partie qu'on vient de modifier."""
+    q = [f"c={cid}"] * bool(cid) + [f"ouvert={part}"] * bool(part) + ["fait=1"] * done
+    return "/admin" + ("?" + "&".join(q) if q else "") + (f"#{anchor}" if anchor else "")
+
+
+def render_admin(request, user, tab="campagne", error="", status=200, cid=0, **extra):
+    """`cid` : la campagne affichée, pour les pages « campagne », « retrait » et « envoyer »."""
     core.sync()
+    done = "C'est enregistré." if request.query_params.get("fait") and not error else ""
+    extra.setdefault("part", request.query_params.get("ouvert", ""))
     with db.read() as con:
-        data = core.board(con, user["id"])
+        c = con.execute("SELECT * FROM campaigns WHERE id=?", (cid,)).fetchone() if cid else None
+        if cid and not c:
+            tab, error = "campagnes", error or "Cette campagne n'existe plus."
+        data = core.board(con, user["id"], c) if c else core.EMPTY
         users = con.execute("SELECT * FROM users WHERE active=1 ORDER BY name").fetchall()
-        c = data["c"]
         extra["audiences"] = audience.all_of(con)
-        if tab == "campagne" and (not c or c["phase"] == "commandee"):
+        if tab == "nouvelle":
             extra["sources"] = core.sources(con)
-            extra.setdefault("draft", {"rows": [BLANK]})
-        else:
-            extra.pop("draft", None)
+        if tab == "campagnes":
+            now = {x["id"] for x in core.running(con)}
+            boards = [core.board(con, user["id"], x) for x in con.execute("SELECT * FROM campaigns ORDER BY id DESC").fetchall()]
+            extra["current"] = [b for b in boards if b["c"]["id"] in now]
+            extra["past"] = [b for b in boards if b["c"]["id"] not in now]
     if tab == "campagne":
         extra["ready"] = user["id"] in iphone.holders()
-        extra["phone"] = iphone.status(user["id"])
-    extra.update(invite_url=invite.url(), share=invite.share_text(c))
-    return page(request, f"admin_{tab}.html", status, user=user, users=users, tab=tab, TABS=TABS,
+        extra["phone"] = iphone.status(user["id"], cid)
+        extra.update(invite_url=invite.url(cid), share=invite.share_text(c))
+    return page(request, f"admin_{tab}.html", status, user=user, users=users, nav=NAV.get(tab, "gerer"),
                 error=error, done=done, **data, **extra)
 
 
@@ -465,21 +508,47 @@ def with_photos(rows: list[dict]) -> list[dict]:
                                                               (r["src"],)).fetchone())} for r in rows]
 
 
-def act(request, user, tab, fn, *args):
+def act(request, user, tab, fn, *args, cid=0, part="", anchor="", done=False):
     try:
         fn(*args)
     except Refus as e:
-        return render_admin(request, user, tab, str(e), status=409)
-    return RedirectResponse(TABS[tab], 303)
+        return render_admin(request, user, tab, str(e), status=409, cid=cid, part=part)
+    return RedirectResponse(admin_url(cid, part, anchor, done) if tab == "campagne" else f"/admin/{tab}?fait=1", 303)
 
 
 @app.get("/admin", response_class=HTMLResponse)
-def admin_campaign(request: Request, depuis: int = 0, lien: int = 0, user=Depends(admin)):
-    if not depuis:
-        return render_admin(request, user, link_open=bool(lien))
+def admin_campaign(request: Request, c: int = 0, user=Depends(admin)):
+    """Une campagne. Sans numéro : la seule à suivre, sinon la liste, sinon la création de la première."""
+    if not c:
+        with db.read() as con:
+            now, some = core.running(con), core.latest(con)
+        if not some:
+            return RedirectResponse("/admin/nouvelle", 303)
+        if len(now) != 1:
+            return render_admin(request, user, "campagnes")
+        c = now[0]["id"]
+    return render_admin(request, user, cid=c)
+
+
+@app.get("/admin/campagnes", response_class=HTMLResponse)
+def admin_campaigns(request: Request, user=Depends(admin)):
+    return render_admin(request, user, "campagnes")
+
+
+@app.get("/admin/nouvelle", response_class=HTMLResponse)
+def admin_new(request: Request, depuis: int = 0, user=Depends(admin)):
     with db.read() as con:
-        rows = core.import_rows(con, depuis)
-    return render_admin(request, user, draft={"depuis": depuis if rows else 0, "rows": rows or [BLANK]})
+        rows = core.import_rows(con, depuis) if depuis else []
+    return render_admin(request, user, "nouvelle", draft={"depuis": depuis if rows else 0, "rows": rows or [BLANK]})
+
+
+@app.post("/admin/supprimer")
+def a_campaign_delete(request: Request, cid: int = Form(...), user=Depends(admin)):
+    try:
+        core.delete_campaign(cid)
+    except Refus as e:
+        return render_admin(request, user, error=str(e), status=409, cid=cid, part="reglages")
+    return RedirectResponse("/admin/campagnes", 303)
 
 
 @app.get("/admin/utilisateurs", response_class=HTMLResponse)
@@ -508,26 +577,29 @@ def a_campaign(request: Request, cid: int = Form(0), name: str = Form(""),
             return core.edit_campaign(cid, name, dates, shipping, audience_id)
         if not rows:
             raise Refus("Ajoute au moins un produit.")
-        core.new_campaign(name, dates, shipping, [read_product(r) for r in rows], audience_id)
+        return core.new_campaign(name, dates, shipping, [read_product(r) for r in rows], audience_id)
 
     rows = [] if cid else product_rows(form)
     try:
-        save()
+        new = save()
     except Refus as e:
+        if cid:
+            return render_admin(request, user, error=str(e), status=409, cid=cid, part="reglages")
         # On rend la saisie telle quelle : seules les photos choisies sont à remettre.
         draft = {**dates, "name": name, "shipping": bool(ship_on), "ship_amount": ship_amount,
                  "ship_mode": ship_mode, "audience_id": audience_id, "rows": with_photos(rows) or [BLANK]}
-        return render_admin(request, user, error=str(e), status=409, draft=draft)
-    return RedirectResponse("/admin", 303)
+        return render_admin(request, user, "nouvelle", str(e), status=409, draft=draft)
+    return RedirectResponse(admin_url(cid or new, done=bool(cid)), 303)
 
 
 @app.get("/admin/retrait", response_class=HTMLResponse)
-def admin_pickup(request: Request, user=Depends(admin)):
+def admin_pickup(request: Request, c: int = 0, user=Depends(admin)):
     with db.read() as con:
-        c = core.current(con)
-    if not c or c["phase"] != "commandee":
-        return RedirectResponse("/admin", 303)
-    return render_admin(request, user, "retrait")
+        ready = [x["id"] for x in con.execute("SELECT id FROM campaigns WHERE phase='commandee' ORDER BY id DESC")]
+    c = c or next(iter(ready), 0)
+    if c not in ready:
+        return RedirectResponse(admin_url(c), 303)
+    return render_admin(request, user, "retrait", cid=c)
 
 
 @app.post("/admin/retrait")
@@ -536,14 +608,14 @@ def a_deliver(request: Request, uid: int = Form(...), pid: int = Form(...), done
     try:
         core.deliver(uid, pid, bool(done))
     except Refus as e:
-        return render_admin(request, user, error=str(e), status=409)
-    return RedirectResponse(f"/admin/retrait#p{uid}", 303)
+        return render_admin(request, user, error=str(e), status=409, cid=core.of_product(pid))
+    return RedirectResponse(f"/admin/retrait?c={core.of_product(pid)}#p{uid}", 303)
 
 
 @app.post("/admin/phase")
 def a_phase(request: Request, cid: int = Form(...), frm: str = Form(...), step: int = Form(...),
             user=Depends(admin)):
-    return act(request, user, "campagne", core.move_phase, cid, frm, step)
+    return act(request, user, "campagne", core.move_phase, cid, frm, step, cid=cid)
 
 
 @app.post("/admin/produit")
@@ -562,7 +634,7 @@ def a_product(request: Request, cid: int = Form(...), pid: int = Form(0), name: 
             core.edit_product(pid, name, unit, sizes, emoji, color, image, step, note)
         else:
             core.add_product(cid, name, unit, sizes, emoji or None, color, image, step or core.WHOLE, note or "")
-    return act(request, user, "campagne", save)
+    return act(request, user, "campagne", save, cid=cid, part="produits", anchor=f"p{pid}" if pid else "produits", done=True)
 
 
 @app.get("/admin/apparence")
@@ -576,13 +648,13 @@ def a_product_action(request: Request, pid: int, action: str, user=Depends(admin
     fn = {"deverrouiller": core.unlock, "retirer": core.drop_product}.get(action)
     if not fn:
         return PlainTextResponse("Action inconnue.", 404)
-    return act(request, user, "campagne", fn, pid)
+    return act(request, user, "campagne", fn, pid, cid=core.of_product(pid), part="produits", anchor="produits")
 
 
 @app.post("/admin/paiement")
 def a_payment(request: Request, cid: int = Form(...), uid: int = Form(...), method: str = Form(""),
               user=Depends(admin)):
-    return act(request, user, "campagne", core.set_payment, cid, uid, method)
+    return act(request, user, "campagne", core.set_payment, cid, uid, method, cid=cid, anchor="paiements")
 
 
 def render_privacy(request, user, draft=None, **kw):
@@ -603,7 +675,7 @@ def a_privacy(request: Request, contact: str = Form(""), months: int = Form(...)
         policy.save_settings(contact, months, days)
     except Refus as e:
         return render_privacy(request, user, error=str(e), status=409)
-    return RedirectResponse("/admin/donnees", 303)
+    return RedirectResponse("/admin/donnees?fait=1", 303)
 
 
 @app.post("/admin/donnees/texte")
@@ -612,7 +684,7 @@ def a_privacy_text(request: Request, text: str = Form(""), action: str = Form(""
         policy.save_text("" if action == "reset" else text)
     except Refus as e:
         return render_privacy(request, user, draft=text, error=str(e), status=409)
-    return RedirectResponse("/admin/donnees", 303)
+    return RedirectResponse("/admin/donnees?fait=1", 303)
 
 
 def user_fields(con, uid: int, name: str, phone: str, email: str, is_admin: bool) -> tuple:
@@ -686,7 +758,7 @@ def a_audience(request: Request, aid: int = Form(0), name: str = Form(""), who: 
     except Refus as e:
         return render_admin(request, user, "utilisateurs", str(e), status=409,
                             adraft={"id": aid, "name": name, "people": who, "new": new})
-    return RedirectResponse("/admin/utilisateurs#audiences", 303)
+    return RedirectResponse("/admin/utilisateurs?fait=1#audiences", 303)
 
 
 # --- SMS depuis l'iPhone ------------------------------------------------------
@@ -724,9 +796,9 @@ def sms_link(request: Request, number: str, text: str) -> str:
 
 
 @app.get("/admin/envoyer", response_class=HTMLResponse)
-def admin_send(request: Request, kind: str = "", user=Depends(admin)):
-    messages = [{**m, "href": sms_link(request, m["numero"], m["texte"])} for m in iphone.one_by_one(user, kind)]
-    return render_admin(request, user, "envoyer", messages=messages, title=iphone.KINDS.get(kind, ("", "SMS"))[1])
+def admin_send(request: Request, kind: str = "", c: int = 0, user=Depends(admin)):
+    messages = [{**m, "href": sms_link(request, m["numero"], m["texte"])} for m in iphone.one_by_one(user, kind, c)]
+    return render_admin(request, user, "envoyer", cid=c, messages=messages, title=iphone.KINDS.get(kind, ("", "SMS"))[1])
 
 
 @app.post("/admin/envoye")
@@ -745,12 +817,12 @@ def a_iphone_text(request: Request, kind: str = Form(""), text: str = Form(""), 
         iphone.save_text(kind, "" if action == "reset" else text)
     except Refus as e:
         return render_iphone(request, user, 409, (kind, text), error=str(e))
-    return RedirectResponse(f"/admin/iphone#{kind}", 303)
+    return RedirectResponse(f"/admin/iphone?fait=1#{kind}", 303)
 
 
 @app.post("/admin/iphone/renvoyer")
 def a_iphone_again(request: Request, cid: int = Form(...), kind: str = Form(...), user=Depends(admin)):
-    return act(request, user, "campagne", iphone.forget, cid, kind)
+    return act(request, user, "campagne", iphone.forget, cid, kind, cid=cid, anchor="iphone")
 
 
 async def json_body(request: Request) -> dict:
@@ -777,9 +849,9 @@ def api_sms(request: Request, body=Depends(json_body)):
 
 
 @app.post("/admin/invitation")
-def a_invite(request: Request, action: str = Form(""), user=Depends(admin)):
-    invite.disable() if action == "off" else invite.renew()
-    return RedirectResponse("/admin?lien=1#lien", 303)
+def a_invite(cid: int = Form(...), action: str = Form(""), user=Depends(admin)):
+    invite.disable(cid) if action == "off" else invite.renew(cid)
+    return RedirectResponse(admin_url(cid, "lien", "lien"), 303)
 
 
 @app.post("/admin/retour/{claim}")

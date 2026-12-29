@@ -1,6 +1,6 @@
 """Accès sans e-mail, téléphone ni mot de passe.
 
-Un lien de groupe, propre à la campagne en cours, permet d'entrer avec un simple prénom. Chacun peut ensuite
+Un lien de groupe, propre à une campagne, permet d'entrer avec un simple prénom. Chacun peut ensuite
 créer son lien personnel pour revenir depuis un autre appareil. Il reste le même jusqu'à son remplacement.
 Sans ce lien, « C'est moi » demande à l'admin de rouvrir le compte sur le nouvel appareil.
 """
@@ -21,30 +21,36 @@ class Taken(core.Refus):
     """Prénom déjà pris : c'est peut-être la même personne sur un autre appareil."""
 
 
-def token() -> str:
+def by_token(con, given: str):
+    """La campagne à laquelle mène ce lien, ou None."""
+    return next((c for c in con.execute("SELECT * FROM campaigns WHERE join_token<>''").fetchall()
+                 if hmac.compare_digest(given.encode(), c["join_token"].encode())), None)
+
+
+def campaign(given: str):
     with db.read() as con:
-        r = con.execute("SELECT value FROM settings WHERE key='join_token'").fetchone()
-    return r["value"] if r else ""
+        return by_token(con, given)
 
 
-def url() -> str:
-    return f"{config.BASE_URL}/rejoindre/{t}" if (t := token()) else ""
+def token(cid: int) -> str:
+    with db.read() as con:
+        r = con.execute("SELECT join_token FROM campaigns WHERE id=?", (cid,)).fetchone()
+    return r["join_token"] if r else ""
 
 
-def renew() -> None:
-    """Crée le lien d'invitation, ou le remplace : l'ancien cesse de marcher aussitôt."""
+def url(cid: int) -> str:
+    return f"{config.BASE_URL}/rejoindre/{t}" if (t := token(cid)) else ""
+
+
+def renew(cid: int) -> None:
+    """Crée le lien de groupe de cette campagne, ou le remplace : l'ancien cesse de marcher aussitôt."""
     with db.write() as con:
-        con.execute("INSERT OR REPLACE INTO settings VALUES('join_token',?)", (secrets.token_urlsafe(16),))
+        con.execute("UPDATE campaigns SET join_token=? WHERE id=?", (secrets.token_urlsafe(16), cid))
 
 
-def disable() -> None:
+def disable(cid: int) -> None:
     with db.write() as con:
-        con.execute("DELETE FROM settings WHERE key='join_token'")
-
-
-def valid(given: str) -> bool:
-    t = token()
-    return bool(t) and hmac.compare_digest(given.encode(), t.encode())
+        con.execute("UPDATE campaigns SET join_token='' WHERE id=?", (cid,))
 
 
 def _same(name: str) -> str:
@@ -57,10 +63,33 @@ def clean(name: str) -> str:
     return " ".join("".join(ch for ch in name if ch.isprintable()).split())[:40]
 
 
-def _check(con, given: str) -> None:
-    r = con.execute("SELECT value FROM settings WHERE key='join_token'").fetchone()
-    if not r or not hmac.compare_digest(given.encode(), r["value"].encode()):
+def _check(con, given: str):
+    if not (c := by_token(con, given)):
         raise core.Refus("Ce lien d'invitation n'est plus valable.")
+    return c
+
+
+def _admit(con, c, uid: int) -> None:
+    if c["audience_id"]:
+        con.execute("INSERT OR IGNORE INTO audience_members VALUES(?,?)", (c["audience_id"], uid))
+
+
+def _still_open(c) -> None:
+    if c["phase"] not in ("ouverte", "ajustement"):
+        raise core.Refus(f"Cette commande est déjà bouclée. Demande le lien de la prochaine à {config.ORGANIZER}.")
+
+
+def knows(c, uid: int) -> bool:
+    with db.read() as con:
+        return core.concerned(con, c["audience_id"], c["id"], uid)
+
+
+def enter(given: str, uid: int) -> None:
+    """Une personne déjà connectée rejoint une campagne de plus."""
+    with db.write() as con:
+        c = _check(con, given)
+        _still_open(c)
+        _admit(con, c, uid)
 
 
 def named(con, name: str) -> list:
@@ -68,7 +97,7 @@ def named(con, name: str) -> list:
 
 
 def join(given: str, name: str, phone: str = "") -> int:
-    """Crée la personne et l'ajoute à l'audience de la campagne en cours. Le numéro est facultatif."""
+    """Crée la personne et l'ajoute à l'audience de la campagne du lien. Le numéro est facultatif."""
     name = clean(name)
     if not any(ch.isalpha() for ch in name):
         raise core.Refus("Entre ton prénom.")
@@ -79,24 +108,21 @@ def join(given: str, name: str, phone: str = "") -> int:
     if len(_recent) >= MAX_PER_HOUR:
         raise core.Refus("Beaucoup de monde arrive en même temps. Réessaie dans une heure.")
     with db.write() as con:
-        _check(con, given)
+        c = _check(con, given)
         # Avant l'étape : qui a déjà commandé peut revenir même quand la commande est bouclée.
         if same := named(con, name):
             if len(same) == 1 and not same[0]["is_admin"]:
                 raise Taken(same[0]["name"])
             raise core.Refus(f"Il y a déjà « {name} » dans le groupe. Ajoute l'initiale de ton nom, "
                              f"ou demande ton lien personnel à {config.ORGANIZER}.")
-        c = core.current(con)
-        if c and c["phase"] not in ("ouverte", "ajustement"):
-            raise core.Refus("Cette commande est déjà bouclée. Demande le lien de la prochaine à " + config.ORGANIZER + ".")
+        _still_open(c)
         if con.execute("SELECT COUNT(*) FROM users WHERE active=1").fetchone()[0] >= MAX_PEOPLE:
             raise core.Refus("Le groupe est complet.")
         if phone and con.execute("SELECT 1 FROM users WHERE phone=?", (phone,)).fetchone():
             _recent.append(now)                       # compté : on ne teste pas des numéros à la chaîne
             raise core.Refus(f"Ce numéro est déjà dans le groupe. Ouvre le lien reçu par SMS, ou vois avec {config.ORGANIZER}.")
         uid = con.execute("INSERT INTO users(name, phone) VALUES(?,?)", (name, phone)).lastrowid
-        if c and c["audience_id"]:
-            con.execute("INSERT INTO audience_members VALUES(?,?)", (c["audience_id"], uid))
+        _admit(con, c, uid)
     _recent.append(now)
     return uid
 
@@ -107,7 +133,7 @@ def ask_back(given: str, name: str) -> str:
     """Enregistre la demande et renvoie le secret gardé par l'appareil. N'ouvre rien."""
     secret, now = secrets.token_urlsafe(32), time.time()
     with db.write() as con:
-        _check(con, given)
+        c = _check(con, given)
         same = named(con, clean(name))
         if len(same) != 1 or same[0]["is_admin"]:
             raise core.Refus(f"Demande ton lien personnel à {config.ORGANIZER}.")
@@ -117,8 +143,8 @@ def ask_back(given: str, name: str) -> str:
         used = {r["code"] for r in con.execute("SELECT code FROM claims")}
         while (code := f"{secrets.randbelow(10**4):04d}") in used:
             pass
-        con.execute("INSERT INTO claims(user_id,secret_hash,code,created_at) VALUES(?,?,?,?)",
-                    (same[0]["id"], auth.h(secret), code, now))
+        con.execute("INSERT INTO claims(user_id,secret_hash,code,created_at,campaign_id) VALUES(?,?,?,?,?)",
+                    (same[0]["id"], auth.h(secret), code, now, c["id"]))
     return secret
 
 
@@ -158,6 +184,8 @@ def come_back(secret: str) -> int | None:
                         (time.time() - CLAIM_TTL, auth.h(secret))).fetchone()
         if r:
             con.execute("DELETE FROM claims WHERE id=?", (r["id"],))
+            if c := con.execute("SELECT * FROM campaigns WHERE id=?", (r["campaign_id"],)).fetchone():
+                _admit(con, c, r["user_id"])
     return r["user_id"] if r else None
 
 
@@ -166,8 +194,8 @@ def cancel(secret: str | None) -> None:
         con.execute("DELETE FROM claims WHERE secret_hash=?", (auth.h(secret or ""),))
 
 
-def personal_link(uid: int, new: bool = False) -> str:
-    """Lien personnel, créé au besoin. `new` le remplace : le précédent ne marche plus."""
+def personal_link(uid: int, new: bool = False, cid: int = 0) -> str:
+    """Lien personnel, créé au besoin. `cid` : la campagne à ouvrir en arrivant. `new` le remplace : le précédent ne marche plus."""
     with db.write() as con:
         u = con.execute("SELECT is_admin, link_key FROM users WHERE id=? AND active=1", (uid,)).fetchone()
         if not u:
@@ -178,7 +206,7 @@ def personal_link(uid: int, new: bool = False) -> str:
         if new or not key:
             key = secrets.token_urlsafe(24)
             con.execute("UPDATE users SET key_hash=?, link_key=?, asked=1 WHERE id=?", (auth.h(key), key, uid))
-    return f"{config.BASE_URL}/acces/{key}"
+    return f"{config.BASE_URL}/acces/{key}" + (f"?c={cid}" if cid else "")
 
 
 def owner(key: str):
@@ -191,11 +219,12 @@ def share_text(c) -> str:
     """Message prêt à coller dans la discussion du groupe."""
     if not c:
         return ""
-    end, link = core.window(c)[1], url() or config.BASE_URL
+    home = f"{config.BASE_URL}/?c={c['id']}"
+    end, link = core.window(c)[1], url(c["id"]) or home
     until = f" jusqu'au {core.fr(end)}" if end else ""
     pickup = f" Retrait prévu le {core.fr(c['pickup'])}." if c["pickup"] else ""
     return {
         "ouverte": f"Salut ! Les commandes sont ouvertes{until} : {c['name']}. Choisis ce que tu veux ici : {link}",
         "ajustement": f"On complète les lots{until} ! Regarde ce qui manque et ajuste ta part : {link}",
-        "paiement": f"Les lots sont complets ! Regarde ta part et avance l'argent à {config.ORGANIZER} : {config.BASE_URL}",
-        "commandee": f"La commande est passée !{pickup} Le détail de ta part : {config.BASE_URL}"}[c["phase"]]
+        "paiement": f"Les lots sont complets ! Regarde ta part et avance l'argent à {config.ORGANIZER} : {home}",
+        "commandee": f"La commande est passée !{pickup} Le détail de ta part : {home}"}[c["phase"]]

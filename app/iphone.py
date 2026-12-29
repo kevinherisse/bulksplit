@@ -115,8 +115,8 @@ def _open(con, c, kind: str) -> bool:
     """Ce message a-t-il un sens maintenant ?"""
     if c["phase"] != KINDS[kind][0]:
         return False
-    if c["id"] != core.current(con)["id"]:        # ancienne campagne : il ne reste que le retrait
-        return kind == "retrait"
+    if kind == "commandee" and c["phase_at"] < time.time() - 14 * 86400:      # commande passée depuis longtemps
+        return False
     if kind in ("ouverte", "relance", "ajustement") and core.closed_reason(c):
         return False
     if kind == "ajustement" and core.all_full(con, c["id"]):
@@ -156,20 +156,18 @@ def _targets(con, c, kind: str, me: int) -> tuple[list, list]:
 
 
 def _campaigns(con) -> list:
-    """La campagne en cours, puis les anciennes dont il reste des fruits à récupérer."""
-    rows = con.execute("SELECT * FROM campaigns ORDER BY id DESC LIMIT 6").fetchall()
-    return [c for i, c in enumerate(rows) if i == 0 or
-            c["phase"] == "commandee" and any(not s["delivered"] for s in core.shares(con, c["id"]))]
+    """Toutes les campagnes à suivre, la plus récente d'abord."""
+    return core.running(con)
 
 
 def _label(c, rows: list) -> str:
     return c["name"] if [x["name"] for x in rows].count(c["name"]) == 1 else f"{c['name']} (n° {c['id']})"
 
 
-def status(me: int) -> list[dict]:
+def status(me: int, cid: int) -> list[dict]:
     """Pour la page de la campagne : ce que le raccourci proposerait."""
     with db.read() as con:
-        c = core.current(con)
+        c = con.execute("SELECT * FROM campaigns WHERE id=?", (cid,)).fetchone()
         return [{"kind": k, "title": KINDS[k][1], "todo": [u["name"] for u, _ in todo], "silent": silent,
                  "sent": con.execute("SELECT COUNT(*) FROM phone_sends WHERE campaign_id=? AND kind=?",
                                      (c["id"], k)).fetchone()[0]}
@@ -206,7 +204,8 @@ def ask(me, campaign: str, step: str) -> dict:
         return {"resume": "1 SMS d'essai, à toi seulement.", "messages": [
             {"id": "essai", "numero": me["phone"], "texte": _write(kind, fake, me["name"], config.BASE_URL, 1234)}]}
     out = [{"id": f"{c['id']}-{kind}-{u['id']}", "nom": u["name"], "numero": u["phone"], "texte": _write(
-        kind, c, u["name"], config.BASE_URL if u["is_admin"] else invite.personal_link(u["id"]), cents)}
+        kind, c, u["name"], f"{config.BASE_URL}/?c={c['id']}" if u["is_admin"]
+        else invite.personal_link(u["id"], cid=c["id"]), cents)}
         for u, cents in todo]
     names = ", ".join(u["name"] for u, _ in todo)
     about = f"{len(out)} SMS pour {_label(c, rows)} : {names}." if out else NOTHING + "."
@@ -238,12 +237,13 @@ def unsent(ref: str) -> None:
         con.execute("DELETE FROM phone_sends WHERE campaign_id=? AND kind=? AND user_id=?", m.groups())
 
 
-def one_by_one(me, kind: str) -> list[dict]:
-    """Messages de la campagne en cours, à envoyer un par un depuis le téléphone qui affiche la page."""
+def one_by_one(me, kind: str, cid: int) -> list[dict]:
+    """Messages d'une campagne, à envoyer un par un depuis le téléphone qui affiche la page."""
     core.sync()
     with db.read() as con:
         rows = _campaigns(con)
-    return ask(me, _label(rows[0], rows), KINDS[kind][1])["messages"] if rows and kind in KINDS else []
+    c = next((c for c in rows if c["id"] == cid), None)
+    return ask(me, _label(c, rows), KINDS[kind][1])["messages"] if c and kind in KINDS else []
 
 
 def forget(cid: int, kind: str) -> None:

@@ -157,7 +157,7 @@ def test_login_flow_and_admin_guard(base, monkeypatch):
         code = re.search(r"\b\d{6}\b", sent[0][1]).group()
         assert "Gérer" in web.post("/connexion/code", data={"email": "Chef@exemple.fr", "code": code}).text
         web.cookies.set(main.COOKIE, auth.open_session(1))                    # simple membre
-        assert not any("Administration" in web.get(t).text for t in main.TABS.values())
+        assert all(web.get(t, follow_redirects=False).status_code == 303 for t in ("/admin", "/admin/campagnes", "/admin/nouvelle", "/admin/utilisateurs", "/admin/iphone", "/admin/donnees", "/admin/retrait"))
         assert web.post("/ajuster", data={"product": 1, "delta": 1}).status_code == 200
         assert web.post("/ajuster", data={"product": 1, "delta": 5}).status_code == 409
         assert web.post("/ajuster", data={"product": 1, "delta": 1},
@@ -199,8 +199,8 @@ def test_admin_pages_every_phase(base):
             r = web.post("/admin/phase", data={"cid": 1, "frm": frm, "step": 1})
             assert r.status_code == 200, r.text
             assert web.get("/").status_code == 200
-        assert "Nouvelle campagne" in r.text
-        for tab in main.TABS.values():
+        assert "Liste pour le jour du retrait" in r.text
+        for tab in ("/admin", "/admin/campagnes", "/admin/nouvelle", "/admin/utilisateurs", "/admin/iphone", "/admin/donnees", "/admin/retrait"):
             assert web.get(tab).status_code == 200
         for gone in ("/admin/prevenir", "/admin/envoi", "/admin/sms", "/moi/email", "/moi/sms"):
             assert web.post(gone).status_code == 404
@@ -559,7 +559,7 @@ def test_my_data_and_erasure(base):
         core.move_phase(1, "ajustement", 1)
         core.set_payment(1, 1, "cash")
         core.move_phase(1, "paiement", 1)
-        assert "fruits à récupérer" in web.post("/moi/effacer").text
+        assert "produits à récupérer" in web.post("/moi/effacer").text
         core.deliver(1, 1, True)
         web.post("/moi/effacer")
         assert auth.user_for(web.cookies.get(main.COOKIE)) is None
@@ -672,11 +672,11 @@ def test_new_campaign_with_products(base):
         assert "Nouvelle campagne" not in web.get("/admin").text and "Oranges" in web.get("/admin").text
         with db.write() as con:
             con.execute("UPDATE campaigns SET phase='commandee'")
-        html = web.get("/admin").text
+        html = web.get("/admin/nouvelle").text
         assert "Test (1 produit)" in html and 'value="Oranges"' not in html       # rien sans demander
-        html = web.get("/admin?depuis=1").text
+        html = web.get("/admin/nouvelle?depuis=1").text
         assert 'value="Oranges"' in html and 'value="25,00"' in html and "/photo/1" in html
-        assert web.get("/admin?depuis=99").status_code == 200
+        assert web.get("/admin/nouvelle?depuis=99").status_code == 200
         form = {"name": "Mars", "order_start": "2099-03-01", "row": ["0", "7", "8"],
                 "p0_src": "1", "p0_name": "Oranges sanguines", "p0_unit": "kg", "p0_emoji": "🍊", "p0_color": "#123456",
                 "p0_size": ["9", "18"], "p0_price": ["27,50", "50"],
@@ -701,9 +701,9 @@ def test_join_with_only_a_first_name(base, monkeypatch):
         boss.cookies.set(main.COOKIE, admin_session())
         assert web.get("/rejoindre/").status_code == 404 and web.get("/rejoindre/x").status_code == 404
         assert "Créer le lien</button>" in boss.get("/admin").text and "Lien de groupe" not in boss.get("/admin/utilisateurs").text
-        boss.post("/admin/invitation", data={"action": "new"})
+        boss.post("/admin/invitation", data={"cid": 1, "action": "new"})
         assert "Partager l'invitation" in boss.get("/admin").text
-        path = "/rejoindre/" + invite.token()
+        path = "/rejoindre/" + invite.token(1)
         assert path in boss.get("/admin").text
         assert "Ton prénom" in web.get(path).text and web.post(path, data={"name": " 12 "}).status_code == 409
         assert "Oranges" in web.post(path, data={"name": "Zoé"}).text
@@ -714,7 +714,7 @@ def test_join_with_only_a_first_name(base, monkeypatch):
         for name in ("Zoé", " zoe ", "ZOÉ"):                                  # pas d'usurpation
             assert "Il y a déjà" in other.post(path, data={"name": name}).text
         assert "pas de numéro" in boss.get("/admin/utilisateurs").text
-        assert "tu ne pourras pas revenir" in web.get("/").text               # avant de quitter sans lien
+        assert "tu ne pourras pas revenir" in web.get("/moi").text               # avant de quitter sans lien
         # Lien personnel : montré une fois, réutilisable, remplaçable.
         first = re.search(r"/acces/[\w-]{20,}", web.post("/moi/lien").text).group()
         assert first not in web.get("/moi").text
@@ -731,16 +731,16 @@ def test_join_with_only_a_first_name(base, monkeypatch):
         assert boss.post("/admin/utilisateur", data={"uid": uid, "name": "Zoé B", "is_admin": "1"}).status_code == 409
         boss.post("/admin/utilisateur", data={"uid": uid, "name": "Zoé B", "is_admin": "1", "email": "zoe@exemple.fr"})
         assert other.post(again).status_code == 404 and "Connexion" in web.get("/").text
-        boss.post("/admin/invitation", data={"action": "new"})
+        boss.post("/admin/invitation", data={"cid": 1, "action": "new"})
         assert other.get(path).status_code == 404                             # ancien lien coupé
-        boss.post("/admin/invitation", data={"action": "off"})
-        assert invite.url() == ""
+        boss.post("/admin/invitation", data={"cid": 1, "action": "off"})
+        assert invite.url(1) == ""
 
 
 def test_join_limits(base, monkeypatch):
     invite._recent.clear()
-    invite.renew()
-    t = invite.token()
+    invite.renew(1)
+    t = invite.token(1)
     monkeypatch.setattr(invite, "MAX_PER_HOUR", 2)
     a = invite.join(t, "Anna")
     invite.join(t, "Boris")
@@ -761,8 +761,8 @@ def test_join_limits(base, monkeypatch):
 
 def test_its_me(base, monkeypatch):
     invite._recent.clear()
-    invite.renew()
-    path, uid = "/rejoindre/" + invite.token(), invite.join(invite.token(), "Zoé")
+    invite.renew(1)
+    path, uid = "/rejoindre/" + invite.token(1), invite.join(invite.token(1), "Zoé")
     take(uid, 2)
     with db.write() as con:                                   # même commande bouclée, on peut revenir
         con.execute("UPDATE campaigns SET phase='paiement'")
@@ -793,14 +793,14 @@ def test_its_me(base, monkeypatch):
         thief.post(path + "/moi", data={"name": "Zoé"})
         thief.post("/retour/annuler")
         assert invite.waiting() == []
-        invite.renew()
+        invite.renew(1)
         assert thief.post(path + "/moi", data={"name": "Zoé"}).status_code == 404
 
 
 def test_its_me_limits(base, monkeypatch):
     invite._recent.clear()
-    invite.renew()
-    t = invite.token()
+    invite.renew(1)
+    t = invite.token(1)
     uid = invite.join(t, "Zoé")
     main.save_user("Chef", "0611111111", True, "c@exemple.fr")
     with pytest.raises(core.Refus) as e:                      # jamais pour un admin
@@ -847,12 +847,12 @@ def test_audience(base):
     core.change_qty(5, 1, 1)                                                  # a déjà commandé : garde l'accès
     with db.read() as con:
         assert core.board(con, 6)["c"] is None and core.board(con, 5)["c"] and core.board(con, lea)["c"]
-    with pytest.raises(core.Refus, match="campagne en cours"):
+    with pytest.raises(core.Refus, match="sert à la campagne « Test »"):
         audience.drop(fam)
     with db.read() as con:
-        assert len(core.members(con, core.current(con))) == 5
-    invite.renew()
-    new = invite.join(invite.token(), "Zoé")                                  # le lien fait entrer dans l'audience
+        assert len(core.members(con, core.latest(con))) == 5
+    invite.renew(1)
+    new = invite.join(invite.token(1), "Zoé")                                  # le lien fait entrer dans l'audience
     core.change_qty(new, 1, 1)
     with TestClient(main.app) as web:
         web.cookies.set(main.COOKIE, auth.open_session(6))
@@ -970,22 +970,22 @@ def test_write_one_by_one(base):
     with TestClient(main.app) as web, TestClient(main.app) as member:
         web.cookies.set(main.COOKIE, admin_session())
         member.cookies.set(main.COOKIE, auth.open_session(1))
-        html = web.get("/admin/envoyer?kind=ouverte", headers={"user-agent": "Android"}).text
+        html = web.get("/admin/envoyer?c=1&kind=ouverte", headers={"user-agent": "Android"}).text
         assert "sms:+33600000101?body=Salut%20Ami1" in html and "Ami3" not in html and "%2Facces%2F" in html
-        assert "sms:+33600000101&amp;body=" in web.get("/admin/envoyer?kind=ouverte", headers={"user-agent": "iPhone"}).text
+        assert "sms:+33600000101&amp;body=" in web.get("/admin/envoyer?c=1&kind=ouverte", headers={"user-agent": "iPhone"}).text
         for other in ("", "paiement", "x"):
-            assert "rien à envoyer" in web.get(f"/admin/envoyer?kind={other}").text
-        assert member.get("/admin/envoyer?kind=ouverte", follow_redirects=False).status_code == 303
+            assert "rien à envoyer" in web.get(f"/admin/envoyer?c=1&kind={other}").text
+        assert member.get("/admin/envoyer?c=1&kind=ouverte", follow_redirects=False).status_code == 303
         assert member.post("/admin/envoye", data={"ref": "1-ouverte-1"}, follow_redirects=False).status_code == 303
         assert web.post("/admin/envoye", data={"ref": "1-ouverte-1"}).json() == {"ok": True}
-        assert "Ami1" not in web.get("/admin/envoyer?kind=ouverte").text.split("envois")[1]
+        assert "Ami1" not in web.get("/admin/envoyer?c=1&kind=ouverte").text.split("envois")[1]
         web.post("/admin/envoye", data={"ref": "1-ouverte-1", "annuler": "1"})
-        assert "Ami1" in web.get("/admin/envoyer?kind=ouverte").text
+        assert "Ami1" in web.get("/admin/envoyer?c=1&kind=ouverte").text
         assert web.post("/admin/envoye", data={"ref": "n'importe quoi"}).status_code == 409
         with db.write() as con:
             con.execute("DELETE FROM products")
             con.execute("DELETE FROM campaigns")
-        assert "rien à envoyer" in web.get("/admin/envoyer?kind=ouverte").text
+        assert "n&#39;existe plus" in web.get("/admin/envoyer?c=1&kind=ouverte").text
 
 
 def test_returning_member_stays_connected(base):
@@ -1136,8 +1136,8 @@ def test_group_link_belongs_to_the_campaign(base):
         con.execute("UPDATE campaigns SET audience_id=?", (aid,))
     with TestClient(main.app) as boss, TestClient(main.app) as web:
         boss.cookies.set(main.COOKIE, admin_session())
-        html = boss.post("/admin/invitation", data={"action": "new"}).text
-        path = "/rejoindre/" + invite.token()
+        html = boss.post("/admin/invitation", data={"cid": 1, "action": "new"}).text
+        path = "/rejoindre/" + invite.token(1)
         assert path in html and 'id="lien" open' in html and "l'audience « Voisins »" in html
         assert path not in boss.get("/admin/utilisateurs").text
         assert "pas valide" in web.post(path, data={"name": "Léa", "phone": "12"}).text
@@ -1148,6 +1148,129 @@ def test_group_link_belongs_to_the_campaign(base):
         with db.write() as con:
             con.execute("UPDATE campaigns SET phase='commandee'")
         core.new_campaign("Suivante")
-        assert not invite.token() and web.get(path, follow_redirects=False).status_code == 303
+        assert not invite.token(2) and web.get(path, follow_redirects=False).headers["location"] == "/?c=1"
         web.cookies.clear()
-        assert "ne marche plus" in web.get(path).text
+        assert "déjà bouclée" in web.post(path, data={"name": "Max"}).text
+
+
+def two_campaigns():
+    """Campagne 1 pour la famille (Ami1, Ami2), campagne 2 pour les voisins (Ami2, Ami3). Renvoie leurs audiences."""
+    audience.save(0, "Famille", [1, 2])
+    audience.save(0, "Voisins", [2, 3])
+    fam, voi = (q("SELECT id FROM audiences WHERE name=?", n) for n in ("Famille", "Voisins"))
+    core.edit_campaign(1, "Oranges de mars", {}, audience=fam)
+    assert core.new_campaign("Fromages", audience=voi, products=[
+        {"name": "Comté", "unit": "kg", "sizes": {4: 8000}}, {"name": "Beurre", "unit": "pièce", "sizes": {1: 300}}]) == 2
+    return fam, voi
+
+
+def test_two_campaigns_at_once(base):
+    two_campaigns()
+    raw = io.BytesIO()
+    Image.new("RGB", (50, 50), "red").save(raw, "PNG")
+    core.edit_product(2, "Comté", "kg", {4: 8000}, photo=look.shrink(raw.getvalue()))
+    with TestClient(main.app) as a1, TestClient(main.app) as a2, TestClient(main.app) as a3, TestClient(main.app) as a4, \
+            TestClient(main.app) as boss:
+        for web, uid in ((a1, 1), (a2, 2), (a3, 3), (a4, 4)):
+            web.cookies.set(main.COOKIE, auth.open_session(uid))
+        boss.cookies.set(main.COOKIE, admin_session())
+        # Une seule campagne : on y arrive directement. Deux : on choisit. Aucune : rien.
+        assert "Ajouter 1 kg de Oranges" in a1.get("/").text and "Fromages" not in a1.get("/").text
+        assert "Ajouter 1 kg de Comté" in a3.get("/").text and "Oranges" not in a3.get("/").text
+        home = a2.get("/").text
+        assert "Tes commandes" in home and 'href="/?c=1"' in home and 'href="/?c=2"' in home and "Rien en cours" in a4.get("/").text
+        # On ne voit ni ne touche la campagne des autres, même en devinant l'adresse.
+        for url in ("/?c=2", "/vue?c=2"):
+            assert "Comté" not in a1.get(url).text
+        assert a1.post("/ajuster", data={"product": 2, "delta": 1}).status_code == 409
+        assert a1.get("/photo/2").status_code == 404 and a3.get("/photo/2").status_code == 200 == boss.get("/photo/2").status_code
+        # Chaque appui répond sur sa propre campagne.
+        r = a2.post("/ajuster", data={"product": 2, "delta": 1}, headers={"x-live": "1"}).text
+        assert "Fromages" in r and "Comté, 1 kg" in r and "Oranges" not in r
+        r = a2.post("/ajuster", data={"product": 1, "delta": 1}, headers={"x-live": "1"}).text
+        assert "Oranges, 1 kg" in r and "Comté" not in r and "Toutes tes commandes" in r
+        assert 'data-c="2"' in a2.get("/?c=2").text and "Comté" in a2.get("/vue?c=2").text
+        # Les étapes avancent séparément, et chaque action ramène à sa campagne.
+        assert "Oranges de mars" in boss.post("/admin/phase", data={"cid": 1, "frm": "ouverte", "step": 1}).text
+        assert [q("SELECT phase FROM campaigns WHERE id=?", i) for i in (1, 2)] == ["ajustement", "ouverte"]
+        listing = boss.get("/admin").text
+        assert "Oranges de mars" in listing and "Fromages" in listing and "Voisins" in listing and "+ Nouvelle campagne" in listing
+        page = boss.get("/admin?c=2").text
+        assert "Comté" in page and "Oranges de mars" not in page
+        r = boss.post("/admin/produit", data={"cid": 2, "pid": 3, "name": "Beurre doux", "unit": "pièce", "size": 1, "price": "3"})
+        assert r.url.query == b"c=2&ouvert=produits&fait=1" and "enregistré" in r.text and 'id="produits" open' in r.text
+        assert "déjà changé" in boss.post("/admin/phase", data={"cid": 1, "frm": "ouverte", "step": 1}).text
+        # Supprimer l'une ne touche pas l'autre.
+        boss.post("/admin/supprimer", data={"cid": 2})
+        assert q("SELECT COUNT(*) FROM campaigns") == 1 == q("SELECT COUNT(*) FROM products") == q("SELECT COUNT(*) FROM orders")
+        assert "Rien en cours" in a2.get("/vue?c=2").text and "Rien en cours" in a3.get("/").text
+        assert "Oranges" in a2.get("/").text and "existe plus" in boss.get("/admin?c=2").text
+
+
+def test_two_campaigns_dates_and_messages(base, monkeypatch):
+    two_campaigns()
+    me = {"id": 99, "phone": "+33600000199", "name": "Chef"}
+    assert iphone.ask(me, "", "")["choix"] == ["Fromages", "Oranges de mars", iphone.TEST]
+    texts = {c: iphone.ask(me, c, iphone.KINDS["ouverte"][1])["messages"] for c in ("Fromages", "Oranges de mars")}
+    assert [m["nom"] for m in texts["Fromages"]] == ["Ami2", "Ami3"] and [m["nom"] for m in texts["Oranges de mars"]] == ["Ami1", "Ami2"]
+    assert re.search(r"/acces/[\w-]+\?c=2$", texts["Fromages"][0]["texte"])               # droit sur la bonne commande
+    iphone.sent(texts["Fromages"][0]["id"])                                           # noté pour cette campagne seulement
+    assert [m["nom"] for m in iphone.one_by_one(me, "ouverte", 2)] == ["Ami3"] and len(iphone.one_by_one(me, "ouverte", 1)) == 2
+    with TestClient(main.app) as web:
+        link = texts["Fromages"][0]["texte"].split(config.BASE_URL)[1]
+        assert "Continuer" in web.get(link).text and web.post(link).url.query == b"c=2"
+        assert "Comté" in web.get(link).text                                          # déjà connecté : sans étape de plus
+    # Une campagne bloquée ne retient pas les autres.
+    core.edit_campaign(1, "Oranges de mars", {"adjust_start": "2020-01-01"})          # personne n'a commandé
+    core.edit_campaign(2, "Fromages", {"adjust_start": "2020-01-01"})
+    core.edit_campaign(2, "Fromages", {})
+    core.change_qty(3, 2, 1)
+    core.edit_campaign(2, "Fromages", {"adjust_start": "2020-01-01"})
+    core.sync()
+    assert [q("SELECT phase FROM campaigns WHERE id=?", i) for i in (1, 2)] == ["ouverte", "ajustement"]
+    # Tant qu'une campagne plus ancienne est en cours, elle bloque l'effacement et n'est jamais purgée.
+    core.edit_campaign(1, "Oranges de mars", {})
+    core.change_qty(1, 1, 1)
+    with pytest.raises(core.Refus, match="Oranges de mars"):
+        privacy.erase(1)
+    with db.write() as con:
+        con.execute("UPDATE campaigns SET phase_at=0")
+    privacy.purge()
+    assert q("SELECT COUNT(*) FROM campaigns") == 2
+    core.new_campaign("Fromages")                                                     # même nom : on les distingue
+    assert iphone.ask(me, "", "")["choix"][:2] == ["Fromages (n° 3)", "Fromages (n° 2)"]
+
+
+def test_group_link_adds_one_more_campaign(base):
+    invite._recent.clear()
+    two_campaigns()
+    invite.renew(1)
+    invite.renew(2)
+    path = "/rejoindre/" + invite.token(2)
+    with TestClient(main.app) as web, TestClient(main.app) as new, TestClient(main.app) as boss:
+        web.cookies.set(main.COOKIE, auth.open_session(1))
+        assert "une commande de plus" in web.get(path).text and not invite.knows(core._campaign(db.connect(), 2), 1)
+        assert "Comté" in web.post(path).text and "Tes commandes" in web.get("/").text
+        assert "Comté" in web.get(path).text                                          # déjà dedans : on y va
+        assert "Comté" in new.post(path, data={"name": "Zoé"}).text and "Oranges" not in new.get("/").text
+        # « C'est moi » ouvre la campagne du lien suivi.
+        new.cookies.clear()
+        invite.join(invite.token(1), "Max")
+        new.post(path + "/moi", data={"name": "Max"})
+        boss.cookies.set(main.COOKIE, admin_session())
+        boss.post(f"/admin/retour/{invite.waiting()[0]['id']}", data={"action": "oui"})
+        assert "Comté" in new.get("/retour").text and "Tes commandes" in new.get("/").text
+        with db.write() as con:
+            con.execute("UPDATE campaigns SET phase='paiement' WHERE id=2")
+        web.cookies.set(main.COOKIE, auth.open_session(5))
+        assert "déjà bouclée" in web.post(path).text
+
+
+def test_group_link_moves_to_its_campaign(base):
+    with db.write() as con:
+        con.execute("ALTER TABLE campaigns DROP COLUMN join_token")
+        con.execute("ALTER TABLE claims DROP COLUMN campaign_id")
+        con.execute("INSERT INTO settings VALUES('join_token','ancien-lien')")
+    db.init()
+    db.init()
+    assert invite.token(1) == "ancien-lien" and q("SELECT COUNT(*) FROM settings WHERE key='join_token'") == 0

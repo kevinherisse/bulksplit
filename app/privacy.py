@@ -27,15 +27,16 @@ def export(uid: int) -> dict:
 def erase(uid: int) -> None:
     """Efface l'identité. Les quantités passées restent, sans nom, pour garder des totaux justes."""
     with db.write() as con:
-        c = core.current(con)
-        mine = next((s for s in core.shares(con, c["id"]) if s["id"] == uid), None) if c else None
-        if mine and c["phase"] != "commandee":
-            raise core.Refus("Une commande est en cours. Remets d'abord toutes les quantités à zéro, "
-                             "ou attends qu'elle soit terminée.")
-        if mine and not mine["delivered"] and (
-                not c["pickup"] or (date.fromisoformat(core.today()) - date.fromisoformat(c["pickup"])).days <= 7):
-            raise core.Refus("Il reste des fruits à récupérer. L'effacement sera possible une fois la liste "
-                             "de retrait cochée, ou 7 jours après la date de retrait.")
+        for c in con.execute("SELECT * FROM campaigns ORDER BY id DESC").fetchall():
+            mine = next((s for s in core.shares(con, c["id"]) if s["id"] == uid), None)
+            if mine and c["phase"] != "commandee":
+                raise core.Refus(f"La commande « {c['name']} » est en cours. Remets d'abord toutes les quantités à zéro, "
+                                 "ou attends qu'elle soit terminée.")
+            if mine and not mine["delivered"] and (
+                    (date.fromisoformat(core.today()) - date.fromisoformat(c["pickup"])).days <= 7 if c["pickup"]
+                    else c["phase_at"] > time.time() - core.RECENT):
+                raise core.Refus(f"Il reste des produits à récupérer pour « {c['name']} ». L'effacement sera possible une fois "
+                                 "la liste de retrait cochée, ou 7 jours après la date de retrait.")
         con.execute("UPDATE users SET name='Ancien membre', phone=NULL, email='',"
                     " key_hash='', link_key='', is_admin=0, active=0 WHERE id=?", (uid,))
         for table in ("sessions", "logins", "claims", "phone_keys", "audience_members", "phone_sends"):
@@ -43,16 +44,13 @@ def erase(uid: int) -> None:
 
 
 def purge() -> None:
-    """Supprime ce qui n'est plus utile. La campagne la plus récente est toujours gardée."""
+    """Supprime ce qui n'est plus utile. Les campagnes en cours et la plus récente sont toujours gardées."""
     now, months = time.time(), policy.months()
     with db.write() as con:
         con.execute("DELETE FROM logins WHERE created_at<?", (now - 86400,))
         con.execute("DELETE FROM claims WHERE created_at<?", (now - 86400,))
         con.execute("DELETE FROM sessions WHERE expires_at<?", (now,))
-        last = core.current(con)
-        for c in con.execute("SELECT id FROM campaigns WHERE phase_at<? AND id<>?",
+        last = core.latest(con)
+        for c in con.execute("SELECT id FROM campaigns WHERE phase='commandee' AND phase_at<? AND id<>?",
                              (now - months * 30.5 * 86400, last["id"] if last else 0)).fetchall():
-            con.execute("DELETE FROM orders WHERE product_id IN (SELECT id FROM products WHERE campaign_id=?)", (c["id"],))
-            for table in ("payments", "announcements", "phone_sends", "products"):
-                con.execute(f"DELETE FROM {table} WHERE campaign_id=?", (c["id"],))
-            con.execute("DELETE FROM campaigns WHERE id=?", (c["id"],))
+            core.wipe(con, c["id"])

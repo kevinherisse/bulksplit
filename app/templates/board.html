@@ -1,4 +1,4 @@
 {% extends "base.html" %}
 {% block main %}{% if not user.key_hash and not user.asked and not user.is_admin %}<article class="card ask-mail"><header><h2>Bienvenue {{ user.name }} !</h2><p>Tu restes connecté sur cet appareil. Pour revenir depuis un autre, crée ton lien personnel.</p></header>
 <section class="acts"><form method="post" action="/moi/lien"><button class="btn">Créer mon lien</button></form><form method="post" action="/moi/lien"><button class="btn" data-variant="ghost" name="later" value="1">Plus tard</button></form></section></article>{% endif %}
-<div id="live">{% include "_live.html" %}</div>{% endblock %}
+<div id="live" data-c="{{ c.id if c else 0 }}">{% include "_live.html" %}</div>{% endblock %}

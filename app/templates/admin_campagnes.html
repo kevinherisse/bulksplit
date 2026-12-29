@@ -1,0 +1,11 @@
+{% extends "admin.html" %}
+{% macro card(b) %}{% set c = b.c %}{% set paid = b.shares|selectattr('method')|list|length %}{% set todo = b.products|rejectattr('ok')|list|length %}
+<a class="pick" href="/admin?c={{ c.id }}"><span><strong>{{ c.name }}</strong><small>{{ audiences|selectattr('id', 'equalto', c.audience_id)|map(attribute='name')|first or 'Tout le monde' }}, {{ b.products|length }} produit{{ 's' if b.products|length > 1 }}</small>
+  <span class="badge" data-variant="secondary">{{ LABELS[c.phase] }}{% if c.phase == 'ajustement' and todo %} : {{ todo }} à compléter{% elif c.phase == 'paiement' %} : {{ paid }} sur {{ b.shares|length }}{% elif c.phase == 'commandee' and b.shares %} : {{ b.shares|selectattr('delivered')|list|length }} servi{{ 's' if b.shares|selectattr('delivered')|list|length > 1 }} sur {{ b.shares|length }}{% endif %}</span></span>
+  <span class="part-sum"><small>{{ b.shares|length }} participant{{ 's' if b.shares|length > 1 }}</small><strong>{{ b.shares|sum(attribute='total')|euros }}</strong></span></a>{% endmacro %}
+{% block panel %}
+<div class="intro"><h1>Campagnes</h1><p>Plusieurs campagnes peuvent avancer en même temps, chacune avec ses produits et son audience.</p></div>
+<a class="btn" href="/admin/nouvelle">+ Nouvelle campagne</a>
+{% if current %}<div class="picks-list">{% for b in current %}{{ card(b) }}{% endfor %}</div>{% else %}<p class="muted">Aucune campagne en cours.</p>{% endif %}
+{% if past %}<details class="card fold" {% if not current %}open{% endif %}><summary><h2>Terminées</h2><span>{{ past|length }}</span></summary><section><div class="picks-list">{% for b in past %}{{ card(b) }}{% endfor %}</div></section></details>{% endif %}
+{% endblock %}

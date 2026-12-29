@@ -1,20 +1,8 @@
 {% extends "admin.html" %}
 {% from "_product_fields.html" import product_fields %}
-{% macro campaign_fields(c) %}
-  <div class="field"><label for="cn">Nom de la campagne</label><input class="input" id="cn" name="name" value="{{ c.name }}" placeholder="Fruits de janvier" maxlength="40" required></div>
-  {% if audiences %}<div class="field"><label for="ca">Pour qui ?</label><select class="select" id="ca" name="audience_id"><option value="0">Tout le monde</option>{% for a in audiences %}<option value="{{ a.id }}" {% if a.id == c.audience_id %}selected{% endif %}>{{ a.name }} ({{ a.people|length }})</option>{% endfor %}</select></div>
-  {% else %}<p class="muted">Pour tout le monde. Tu peux créer des audiences dans <a class="link" href="/admin/utilisateurs#audiences">Utilisateurs</a>.</p>{% endif %}
-  <details class="dates" {% if c.order_start or c.order_end or c.adjust_start or c.adjust_end or c.pay_start or c.pay_end or c.pickup %}open{% endif %}><summary class="btn" data-variant="outline">Dates (facultatif)</summary><div class="more stack">
-  <p class="muted">Sans date, tu passes d'une étape à l'autre toi-même. Avec, c'est automatique.</p>
-  {% for p, w in WINDOWS.items() %}<fieldset class="phase"><legend>{{ LABELS[p] }}</legend>
-    {% for k in w %}<div class="field"><label for="{{ k }}">{{ 'Début' if loop.first else 'Fin' }}</label><input class="input" type="date" id="{{ k }}" name="{{ k }}" value="{{ c[k] }}"></div>{% endfor %}</fieldset>{% endfor %}
-  <div class="field"><label for="pickup">Retrait des fruits</label><input class="input" type="date" id="pickup" name="pickup" value="{{ c.pickup }}"></div></div></details>
-  <fieldset class="ship"><label class="check"><input class="input" type="checkbox" name="ship_on" value="1" {% if c.shipping %}checked{% endif %}> Ajouter des frais de port</label>
-    <div class="two"><div class="field"><label for="sa">Montant total (€)</label><input class="input" id="sa" name="ship_amount" inputmode="decimal" value="{{ c.ship_amount if c.ship_amount is defined else c.shipping|euros|replace(' €','') if c.shipping }}" placeholder="12,00"></div>
-    <div class="field"><label for="sm">Répartition</label><select class="select" id="sm" name="ship_mode"><option value="egal">À parts égales</option><option value="montant" {% if c.ship_mode == 'montant' %}selected{% endif %}>Selon le montant</option></select></div></div></fieldset>
-{% endmacro %}
+{% from "_campaign_fields.html" import campaign_fields with context %}
 {% block panel %}
-{% if c %}<div class="intro"><h1>Campagne</h1>{% include "_steps.html" %}
+<div class="intro"><a class="back" href="/admin/campagnes">Toutes les campagnes</a><h1>{{ c.name }}</h1>{% include "_steps.html" %}
   {% if closed_reason(c) %}<p><strong>{{ LABELS[c.phase] }} : {{ closed_reason(c)|lower }}</strong></p>{% endif %}</div>
 <article class="card"><header><h2>Étape</h2></header><section class="stack">
   {% if c.phase != 'commandee' %}
@@ -26,16 +14,28 @@
     <button class="btn" name="step" value="1" {% if unpaid %}disabled{% endif %}>{{ next }}</button>
     {% if c.phase != 'ouverte' %}<button class="btn" data-variant="outline" name="step" value="-1">Revenir à l'étape précédente</button>{% endif %}
   </form>{% endif %}
-  {% if c.phase == 'commandee' %}<a class="btn" href="/admin/retrait">Liste pour le jour du retrait</a>{% endif %}
+  {% if c.phase == 'commandee' %}<a class="btn" href="/admin/retrait?c={{ c.id }}">Liste pour le jour du retrait</a>{% endif %}
   {% if invite_url and c.phase in ('paiement','commandee') %}<button type="button" class="btn" data-variant="outline" data-share="{{ share }}" data-done="Message copié">Partager dans votre discussion</button>{% endif %}
 </section></article>
 {% if phone %}<article class="card" id="iphone"><header><h2>SMS depuis ton téléphone</h2><p>{% if ready %}Lance le raccourci iPhone pour tout envoyer d'un coup, ou écris à chacun depuis ici.{% else %}Écris à chacun depuis ici, sur iPhone comme sur Android. Avec un iPhone, <a class="link" href="/admin/iphone">un raccourci</a> peut tout envoyer d'un coup.{% endif %}</p></header><section><ul class="lines people-list">{% for m in phone %}
   <li><span><strong>{{ m.title }}</strong><br><small>{{ m.sent }} envoyé{{ 's' if m.sent > 1 }}{% if m.todo %}. À prévenir : {{ m.todo|join(', ') }}{% endif %}{% if m.silent %}. Sans numéro : {{ m.silent|join(', ') }}{% endif %}</small></span>
-    <div class="acts">{% if m.todo %}<a class="btn" data-variant="outline" data-size="sm" href="/admin/envoyer?kind={{ m.kind }}">Écrire à {{ m.todo|length }} personne{{ 's' if m.todo|length > 1 }}</a>{% endif %}
+    <div class="acts">{% if m.todo %}<a class="btn" data-variant="outline" data-size="sm" href="/admin/envoyer?c={{ c.id }}&kind={{ m.kind }}">Écrire à {{ m.todo|length }} personne{{ 's' if m.todo|length > 1 }}</a>{% endif %}
     {% if m.sent %}<form method="post" action="/admin/iphone/renvoyer" data-confirm="Reproposer ce message à tout le monde ? Certains le recevront deux fois."><input type="hidden" name="cid" value="{{ c.id }}"><input type="hidden" name="kind" value="{{ m.kind }}"><button class="btn" data-variant="ghost" data-size="sm">Tout renvoyer</button></form>{% endif %}</div></li>{% endfor %}</ul></section></article>{% endif %}
+{% if shares %}<article class="card" id="paiements"><header><h2>{{ 'Paiements' if c.phase in ('paiement','commandee') else 'Participants' }}</h2>
+  {% if c.phase in ('paiement','commandee') %}<p>{{ shares|selectattr('method')|sum(attribute='total')|euros }} reçus sur {{ shares|sum(attribute='total')|euros }}</p>{% endif %}</header><section>
+  <ul class="lines people-list">{% for s in shares %}<li>
+    <span><strong>{{ s.name }}</strong>, {{ s.total|euros }}<br><small>{% for l in s.lines %}{{ l.name }} {{ l.qty|qte(l) }}{{ ', ' if not loop.last }}{% endfor %}{% if c.phase in ('paiement','commandee') %}<br>Réf. {{ s.reference }}{% endif %}</small></span>
+    {% if c.phase in ('paiement','commandee') %}<form method="post" action="/admin/paiement" class="acts"><input type="hidden" name="cid" value="{{ c.id }}"><input type="hidden" name="uid" value="{{ s.id }}">
+      {% if s.method %}<span class="badge ok">{{ 'Espèces' if s.method == 'cash' else 'Reçu en ligne' }}</span><button class="btn" data-variant="ghost" data-size="sm" name="method" value="">Annuler</button>
+      {% else %}{% if s.announced %}<span class="badge" data-variant="secondary">annoncé</span>{% endif %}<button class="btn" data-variant="outline" data-size="sm" name="method" value="virement">Reçu en ligne</button><button class="btn" data-variant="outline" data-size="sm" name="method" value="cash">Espèces</button>{% if s.announced %}<button class="btn" data-variant="ghost" data-size="sm" name="method" value="">Pas reçu</button>{% endif %}{% endif %}</form>{% endif %}
+  </li>{% endfor %}</ul></section></article>{% endif %}
+{% if c.phase in ('paiement','commandee') %}<article class="card"><header><h2>Lots à commander</h2></header><section><ul class="lines">
+  {% for p in products if p.total %}<li><span><strong>{{ p.name }}</strong><br><small>{% for k, n in p.crates %}{{ n }} × {{ k|qte(p) }}{{ " + " if not loop.last }}{% endfor %}</small></span><span>{{ p.cost|euros }}</span></li>{% endfor %}
+  {% if c.shipping %}<li><span>Frais de port</span><span>{{ c.shipping|euros }}</span></li>{% endif %}
+  <li class="sum"><span>Total</span><span>{{ shares|sum(attribute='total')|euros }}</span></li></ul></section></article>{% endif %}
 {% if c.phase != 'commandee' %}{% set editable = c.phase in ('ouverte','ajustement') %}
-<article class="card" id="produits"><header><h2>Produits</h2>{% if not editable %}<p>Les paiements sont ouverts : les prix ne changent plus.</p>{% endif %}</header><section><ul class="lines people-list">{% for p in products %}
-  <li style="--fruit:{{ p.color }}"><div class="who">{% include "_thumb.html" %}<span><strong>{{ p.name }}</strong>{% if p.locked %} <span class="badge ok">complet</span>{% endif %}<br><small>{% for k, v in p.formats %}{{ k }} {{ p.unit }} à {{ v|euros }}<br>{% endfor %}{{ p.total|qte(p) }} demandés{% if p.step != p.base %}, par {{ 1|qte(p) }}{% endif %}</small></span></div>
+<details class="card fold" id="produits" {% if part == 'produits' or not products %}open{% endif %}><summary><h2>Produits</h2><span>{{ products|length }}</span></summary><section>{% if not editable %}<p class="muted">Les paiements sont ouverts : les prix ne changent plus.</p>{% endif %}<ul class="lines people-list">{% for p in products %}
+  <li id="p{{ p.id }}" style="--fruit:{{ p.color }}"><div class="who">{% include "_thumb.html" %}<span><strong>{{ p.name }}</strong>{% if p.locked %} <span class="badge ok">complet</span>{% endif %}<br><small>{% for k, v in p.formats %}{{ k }} {{ p.unit }} à {{ v|euros }}<br>{% endfor %}{{ p.total|qte(p) }} demandés{% if p.step != p.base %}, par {{ 1|qte(p) }}{% endif %}</small></span></div>
     {% if editable %}<details><summary class="btn" data-variant="outline" data-size="sm">Modifier</summary>
       <form method="post" action="/admin/produit" enctype="multipart/form-data" class="stack add"><input type="hidden" name="cid" value="{{ c.id }}"><input type="hidden" name="pid" value="{{ p.id }}">
         {{ product_fields(p, frozen=c.phase != 'ouverte', photo_src='/photo/%s?v=%s' % (p.id, p.photo) if p.photo else '') }}
@@ -44,28 +44,15 @@
       <form method="post" action="/admin/produit/{{ p.id }}/retirer" data-confirm="Retirer {{ p.name }} et les quantités de tout le monde ?"><button class="btn" data-variant="destructive" data-size="sm">Retirer le produit</button></form></div></details>{% endif %}</li>
   {% else %}<li class="muted">Aucun produit pour l'instant.</li>{% endfor %}</ul>
   {% if c.phase == 'ouverte' %}<details class="add"><summary class="btn" data-variant="outline">+ Ajouter un produit</summary>
-    <form method="post" action="/admin/produit" enctype="multipart/form-data" class="stack add"><input type="hidden" name="cid" value="{{ c.id }}">{{ product_fields(none, guess=true) }}<button class="btn">Ajouter</button></form></details>{% endif %}</section></article>{% endif %}
-{% if c.phase != 'commandee' %}<article class="card"><header><h2>Réglages</h2><p>L'ajustement et le paiement s'ouvrent seuls à leur date de début. Le paiement attend que tous les lots soient complets.</p></header><section><form method="post" action="/admin/commande" class="stack"><input type="hidden" name="cid" value="{{ c.id }}">{{ campaign_fields(c) }}
+    <form method="post" action="/admin/produit" enctype="multipart/form-data" class="stack add"><input type="hidden" name="cid" value="{{ c.id }}">{{ product_fields(none, guess=true) }}<button class="btn">Ajouter</button></form></details>{% endif %}</section></details>{% endif %}
+{% if c.phase != 'commandee' %}<details class="card fold" id="reglages" {% if part in ('reglages', 'lien') %}open{% endif %}><summary><h2>Réglages</h2><span>{{ 'Dates, audience, frais, lien' }}</span></summary><section><p class="muted">L'ajustement et le paiement s'ouvrent seuls à leur date de début. Le paiement attend que tous les lots soient complets.</p><form method="post" action="/admin/commande" class="stack"><input type="hidden" name="cid" value="{{ c.id }}">{{ campaign_fields(c, audiences) }}
   <button class="btn" data-variant="outline">Enregistrer</button></form>
   {% if c.phase in ('ouverte','ajustement') or invite_url %}{% set group = audiences|selectattr('id', 'equalto', c.audience_id)|map(attribute='name')|first %}
-  <details class="more" id="lien" {% if link_open %}open{% endif %}><summary class="btn" data-variant="ghost" data-size="sm">Lien de groupe, pour inviter sans numéro</summary><div class="more stack">
-    <p class="muted">Un seul lien à coller dans une discussion. Chacun donne son prénom et {% if group %}rejoint automatiquement l'audience « {{ group }} »{% else %}rejoint la campagne{% endif %}. Le lien s'arrête à la campagne suivante.</p>
+  <details class="more" id="lien" {% if part == 'lien' %}open{% endif %}><summary class="btn" data-variant="ghost" data-size="sm">Lien de groupe, pour inviter sans numéro</summary><div class="more stack">
+    <p class="muted">Un seul lien à coller dans une discussion. Chacun donne son prénom et {% if group %}rejoint automatiquement l'audience « {{ group }} »{% else %}rejoint la campagne{% endif %}. Il ne sert que pour cette campagne.</p>
     {% if invite_url %}<strong class="url">{{ invite_url }}</strong>
     {% if c.phase in ('ouverte','ajustement') %}<button type="button" class="btn" data-variant="outline" data-share="{{ share }}" data-done="Message copié">Partager l'invitation</button>{% endif %}
-    <form method="post" action="/admin/invitation" class="acts"><button class="btn" data-variant="ghost" data-size="sm" name="action" value="new">Remplacer le lien</button><button class="btn" data-variant="ghost" data-size="sm" name="action" value="off">Désactiver</button></form>
-    {% else %}<form method="post" action="/admin/invitation"><button class="btn" data-variant="outline" name="action" value="new">Créer le lien</button></form>{% endif %}</div></details>{% endif %}</section></article>{% endif %}
-{% if c.phase in ('paiement','commandee') %}<article class="card"><header><h2>Lots à commander</h2></header><section><ul class="lines">
-  {% for p in products if p.total %}<li><span><strong>{{ p.name }}</strong><br><small>{% for k, n in p.crates %}{{ n }} × {{ k|qte(p) }}{{ " + " if not loop.last }}{% endfor %}</small></span><span>{{ p.cost|euros }}</span></li>{% endfor %}
-  {% if c.shipping %}<li><span>Frais de port</span><span>{{ c.shipping|euros }}</span></li>{% endif %}
-  <li class="sum"><span>Total</span><span>{{ shares|sum(attribute='total')|euros }}</span></li></ul></section></article>{% endif %}
-{% if shares %}<article class="card"><header><h2>{{ 'Paiements' if c.phase in ('paiement','commandee') else 'Participants' }}</h2>
-  {% if c.phase in ('paiement','commandee') %}<p>{{ shares|selectattr('method')|sum(attribute='total')|euros }} reçus sur {{ shares|sum(attribute='total')|euros }}</p>{% endif %}</header><section>
-  <ul class="lines people-list">{% for s in shares %}<li>
-    <span><strong>{{ s.name }}</strong>, {{ s.total|euros }}<br><small>{% for l in s.lines %}{{ l.name }} {{ l.qty|qte(l) }}{{ ', ' if not loop.last }}{% endfor %}{% if c.phase in ('paiement','commandee') %}<br>Réf. {{ s.reference }}{% endif %}</small></span>
-    {% if c.phase in ('paiement','commandee') %}<form method="post" action="/admin/paiement" class="acts"><input type="hidden" name="cid" value="{{ c.id }}"><input type="hidden" name="uid" value="{{ s.id }}">
-      {% if s.method %}<span class="badge ok">{{ 'Espèces' if s.method == 'cash' else 'Reçu en ligne' }}</span><button class="btn" data-variant="ghost" data-size="sm" name="method" value="">Annuler</button>
-      {% else %}{% if s.announced %}<span class="badge" data-variant="secondary">annoncé</span>{% endif %}<button class="btn" data-variant="outline" data-size="sm" name="method" value="virement">Reçu en ligne</button><button class="btn" data-variant="outline" data-size="sm" name="method" value="cash">Espèces</button>{% if s.announced %}<button class="btn" data-variant="ghost" data-size="sm" name="method" value="">Pas reçu</button>{% endif %}{% endif %}</form>{% endif %}
-  </li>{% endfor %}</ul></section></article>{% endif %}
-{% else %}<div class="intro"><h1>Première campagne</h1></div>{% endif %}
-{% if draft %}{% include "_campaign_new.html" %}{% endif %}
+    <form method="post" action="/admin/invitation" class="acts"><input type="hidden" name="cid" value="{{ c.id }}"><button class="btn" data-variant="ghost" data-size="sm" name="action" value="new">Remplacer le lien</button><button class="btn" data-variant="ghost" data-size="sm" name="action" value="off">Désactiver</button></form>
+    {% else %}<form method="post" action="/admin/invitation"><input type="hidden" name="cid" value="{{ c.id }}"><button class="btn" data-variant="outline" name="action" value="new">Créer le lien</button></form>{% endif %}</div></details>{% endif %}
+  <form class="more" method="post" action="/admin/supprimer" data-confirm="Supprimer définitivement « {{ c.name }} », ses produits et les quantités de {{ shares|length }} personne{{ 's' if shares|length > 1 }} ?"><input type="hidden" name="cid" value="{{ c.id }}"><button class="btn" data-variant="ghost" data-size="sm">Supprimer cette campagne</button></form></section></details>{% endif %}
 {% endblock %}

@@ -1,0 +1,14 @@
+{# Nom, audience, dates et frais de port d'une campagne. #}
+{% macro campaign_fields(c, audiences) %}
+  <div class="field"><label for="cn">Nom de la campagne</label><input class="input" id="cn" name="name" value="{{ c.name }}" placeholder="Fruits de janvier" maxlength="40" required></div>
+  {% if audiences %}<div class="field"><label for="ca">Pour qui ?</label><select class="select" id="ca" name="audience_id"><option value="0">Tout le monde</option>{% for a in audiences %}<option value="{{ a.id }}" {% if a.id == c.audience_id %}selected{% endif %}>{{ a.name }} ({{ a.people|length }})</option>{% endfor %}</select></div>
+  {% else %}<p class="muted">Pour tout le monde. Tu peux créer des audiences dans <a class="link" href="/admin/utilisateurs#audiences">Utilisateurs</a>.</p>{% endif %}
+  <details class="dates" {% if c.order_start or c.order_end or c.adjust_start or c.adjust_end or c.pay_start or c.pay_end or c.pickup %}open{% endif %}><summary class="btn" data-variant="outline">Dates (facultatif)</summary><div class="more stack">
+  <p class="muted">Sans date, tu passes d'une étape à l'autre toi-même. Avec, c'est automatique.</p>
+  {% for p, w in WINDOWS.items() %}<fieldset class="phase"><legend>{{ LABELS[p] }}</legend>
+    {% for k in w %}<div class="field"><label for="{{ k }}">{{ 'Début' if loop.first else 'Fin' }}</label><input class="input" type="date" id="{{ k }}" name="{{ k }}" value="{{ c[k] }}"></div>{% endfor %}</fieldset>{% endfor %}
+  <div class="field"><label for="pickup">Retrait des fruits</label><input class="input" type="date" id="pickup" name="pickup" value="{{ c.pickup }}"></div></div></details>
+  <fieldset class="ship"><label class="check"><input class="input" type="checkbox" name="ship_on" value="1" {% if c.shipping %}checked{% endif %}> Ajouter des frais de port</label>
+    <div class="two"><div class="field"><label for="sa">Montant total (€)</label><input class="input" id="sa" name="ship_amount" inputmode="decimal" value="{{ c.ship_amount if c.ship_amount is defined else c.shipping|euros|replace(' €','') if c.shipping }}" placeholder="12,00"></div>
+    <div class="field"><label for="sm">Répartition</label><select class="select" id="sm" name="ship_mode"><option value="egal">À parts égales</option><option value="montant" {% if c.ship_mode == 'montant' %}selected{% endif %}>Selon le montant</option></select></div></div></fieldset>
+{% endmacro %}

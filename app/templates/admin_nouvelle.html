@@ -1,17 +1,22 @@
+{% extends "admin.html" %}
+{% from "_campaign_fields.html" import campaign_fields with context %}
 {% from "_product_fields.html" import product_fields %}
 {% macro row(r) %}<fieldset class="row-product" data-row><input type="hidden" name="row" value="{{ r.i }}"><input type="hidden" name="p{{ r.i }}_src" value="{{ r.src }}">
   {{ product_fields(r, 'p%s_' % r.i, guess=not r.src and not r.emoji, photo_src='/photo/%s' % r.src if r.src and r.photo else '') }}
   <button type="button" class="btn" data-variant="ghost" data-size="sm" data-drop-row>Retirer ce produit</button></fieldset>{% endmacro %}
-<article class="card" id="nouvelle"><header><h2>Nouvelle campagne</h2></header><section>
-  {% if sources %}<form method="get" action="/admin" class="stack import">
+{% block panel %}
+<div class="intro">{% if sources %}<a class="back" href="/admin/campagnes">Toutes les campagnes</a>{% endif %}<h1>Nouvelle campagne</h1></div>
+<article class="card" id="nouvelle"><section>
+  {% if sources %}<form method="get" action="/admin/nouvelle" class="stack import">
     <div class="field"><label for="depuis">Reprendre les produits d'une campagne</label><select class="select" id="depuis" name="depuis">
       {% for s in sources %}<option value="{{ s.id }}" {% if s.id == draft.depuis %}selected{% endif %}>{{ s.name }} ({{ s.n }} produit{{ 's' if s.n > 1 }})</option>{% endfor %}</select></div>
     <button class="btn" data-variant="outline">Importer</button></form>{% endif %}
   <form method="post" action="/admin/commande" enctype="multipart/form-data" class="stack add">
-    {{ campaign_fields(draft) }}
+    {{ campaign_fields(draft, audiences) }}
     <h3>Produits</h3>
     {% if draft.depuis %}<p class="muted">Produits importés. Change ce que tu veux, l'ancienne campagne n'est pas modifiée.</p>{% endif %}
     <div class="stack" data-rows>{% for r in draft.rows %}{{ row(r) }}{% endfor %}</div>
     <template data-row-model>{{ row({'i': '__i__', 'src': '', 'name': '', 'emoji': '', 'color': '', 'unit': 'kg', 'formats': []}) }}</template>
     <button type="button" class="btn" data-variant="outline" data-add-row>+ Ajouter un produit</button>
     <button class="btn">Créer la campagne</button></form></section></article>
+{% endblock %}

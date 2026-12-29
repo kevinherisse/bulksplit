@@ -50,8 +50,8 @@ def save(aid: int, name: str, people: list[int], new: str = "") -> None:
 
 def drop(aid: int) -> None:
     with db.write() as con:
-        c = core.current(con)
-        if c and c["audience_id"] == aid:
-            raise core.Refus("Cette audience sert à la campagne en cours. Choisis-en d'abord une autre dans ses réglages.")
+        c = con.execute("SELECT name FROM campaigns WHERE audience_id=? AND phase<>'commandee'", (aid,)).fetchone()
+        if c:
+            raise core.Refus(f"Cette audience sert à la campagne « {c['name']} ». Choisis-en d'abord une autre dans ses réglages.")
         con.execute("DELETE FROM audience_members WHERE audience_id=?", (aid,))
         con.execute("DELETE FROM audiences WHERE id=?", (aid,))

@@ -1,6 +1,6 @@
 {% extends "admin.html" %}
 {% block panel %}
-<div class="intro"><h1>Données personnelles</h1><p>Ces réglages s'appliquent vraiment au site, et la page <a href="/confidentialite">Tes données</a> les affiche.</p></div>
+<div class="intro"><a class="back" href="/admin/utilisateurs">Utilisateurs</a><h1>Données personnelles</h1><p>Ces réglages s'appliquent vraiment au site, et la page <a href="/confidentialite">Tes données</a> les affiche.</p></div>
 <article class="card"><header><h2>Durées et contact</h2></header><section>
 <form method="post" action="/admin/donnees" class="stack" data-confirm="Les campagnes plus anciennes que cette durée seront supprimées définitivement, et les connexions trop longues raccourcies. Continuer ?">
   <div class="field"><label for="dm">Garder les anciennes campagnes (mois)</label><input class="input" id="dm" name="months" type="number" min="1" max="60" value="{{ months }}" required></div>
