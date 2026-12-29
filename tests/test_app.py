@@ -1040,45 +1040,62 @@ def test_upgrade_drops_ovh_leftovers(tmp_path, monkeypatch):
         assert not con.execute("SELECT 1 FROM sqlite_master WHERE name IN ('email_codes','sms_log')").fetchone()
 
 
-def test_step_per_product(base):
-    core.add_product(1, "Olives", "paquet", {1: 800, 4: 1800}, step=50)
-    assert [core.amount(*a) for a in ((3, 50), (1, 25), (7, 10), (4, 25), (2, 500), (9,))] == ["1,5", "0,25", "0,7", "1", "10", "9"]
-    with pytest.raises(core.Refus, match="9 kg ne se partage pas par 2"):
-        core.add_product(1, "Kiwis", "kg", {9: 1000}, step=200)
-    with pytest.raises(core.Refus, match="pas proposé"):
-        core.add_product(1, "Kiwis", "kg", {9: 1000}, step=33)
-    core.change_qty(1, 2, 1)
+def test_part_in_grams(base):
+    lot = {"step": 150, "base": 600, "sub": "g", "unit": "lot"}
+    half = {"step": 50, "base": 100, "sub": "", "unit": "paquet"}
+    assert [core.amount(n, lot) for n in (1, 4, 8, 7)] == ["150 g", "600 g", "1,2 kg", "1,05 kg"]
+    assert [core.amount(n, half) for n in (1, 2, 3)] == ["0,5 paquet", "1 paquet", "1,5 paquet"]
+    assert core.progress(2, 4, lot) == "300/600 g" and core.progress(2, 8, lot) == "300 g/1,2 kg"
+    assert core.parse_step("kg", "250", "g", "") == (250, 1000, "g") and core.parse_step("L", "500", "ml", "") == (500, 1000, "ml")
+    assert core.parse_step("lot", " 150 ", "g", "600") == (150, 600, "g") and core.parse_step("lot", "", "g", "") == core.WHOLE
+    assert core.parse_step("kg", "0,5", "", "") == (50, 100, "")
+    for bad in (("lot", "150", "g", ""), ("kg", "0", "g", ""), ("kg", "0", "", ""), ("kg", "abc", "", ""), ("kg", "1,5", "g", ""), ("kg", "5", "x", "")):
+        with pytest.raises(core.Refus):
+            core.parse_step(*bad)
+    with pytest.raises(core.Refus, match="200.g ou 300.g"):
+        core.add_product(1, "Passion", "lot", {1: 1300}, step=(250, 600, "g"))
+    with pytest.raises(core.Refus, match="trop petite"):
+        core.add_product(1, "Kiwis", "kg", {9: 1000}, step=(1, 1000, "g"))
+    core.add_product(1, "Passion (lot de 600 g)", "lot", {1: 1300})
+    form = {"cid": 1, "pid": 2, "name": "Passion (lot de 600 g)", "unit": "lot", "size": "1", "price": "13"}
     with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, admin_session())
+        assert 'value="600"' in web.get("/admin").text                             # poids lu dans le nom
+        web.post("/admin/produit", data={**form, "part_n": "150", "part_u": "g", "weight": "600"})
+        assert q("SELECT step||'/'||base||sub FROM products WHERE id=2") == "150/600g"
+        core.change_qty(1, 2, 1)
+        assert "150 g demandés, par 150 g" in web.get("/admin").text
         web.cookies.set(main.COOKIE, auth.open_session(1))
         html = web.get("/").text
-        assert "Ajouter 0,5 paquet de Olives" in html and "0,5/4 paquet" in html and "à prendre par 0,5" in html
-        assert "Olives, 0,5 paquet" in html and "4,00 €" in html                     # la moitié de 8 €
+        assert "Ajouter 150 g de Passion" in html and "150/600 g" in html and "3,25 €" in html
         web.cookies.set(main.COOKIE, admin_session())
-        form = {"cid": 1, "pid": 2, "name": "Olives", "unit": "paquet", "size": ["1", "4"], "price": ["8", "18"]}
-        assert "0,5 paquet demandés" in web.get("/admin").text
-        # Le pas change sans changer ce que chacun a pris, ou il est refusé.
-        assert "ne se compte pas par 1 paquet" in web.post("/admin/produit", data={**form, "step": 100}).text
-        web.post("/admin/produit", data={**form, "step": 25})
-        assert q("SELECT qty FROM orders WHERE product_id=2") == 2 and q("SELECT step FROM products WHERE id=2") == 25
-        web.post("/admin/produit", data=form)                                       # page ouverte avant la mise à jour
-        assert q("SELECT step FROM products WHERE id=2") == 25
-        web.post("/admin/produit", data={**form, "step": 50})
-        assert q("SELECT qty FROM orders WHERE product_id=2") == 1
+        # La part change sans changer ce que chacun a pris, ou elle est refusée.
+        assert "ne se compte pas par 100" in web.post("/admin/produit", data={**form, "part_n": "100", "part_u": "g", "weight": "600"}).text
+        web.post("/admin/produit", data={**form, "part_n": "50", "part_u": "g", "weight": "600"})
+        assert q("SELECT qty FROM orders WHERE product_id=2") == 3
+        web.post("/admin/produit", data=form)                                      # page ouverte avant la mise à jour
+        assert q("SELECT step FROM products WHERE id=2") == 50
+        web.post("/admin/produit", data={**form, "part_n": "0,25", "part_u": ""})
+        assert q("SELECT qty FROM orders WHERE product_id=2") == 1 and q("SELECT sub FROM products WHERE id=2") == ""
+        web.post("/admin/produit", data={**form, "part_n": "150", "part_u": "g", "weight": "600"})
     core.move_phase(1, "ouverte", 1)
     with pytest.raises(core.Refus, match="pas ne change plus"):
-        core.edit_product(2, "Olives", "paquet", {1: 800, 4: 1800}, step=100)
-    with pytest.raises(core.Refus, match="Olives"):                                 # un demi-paquet ne se commande pas
+        core.edit_product(2, "Passion", "lot", {1: 1300}, step=core.WHOLE)
+    with pytest.raises(core.Refus, match="Passion"):                               # un quart de lot ne se commande pas
         core.move_phase(1, "ajustement", 1)
-    core.change_qty(2, 2, 1)
+    for uid in (2, 3, 4):
+        core.change_qty(uid, 2, 1)
     core.move_phase(1, "ajustement", 1)
     with db.read() as con:
-        assert [s["total"] for s in core.shares(con, 1)] == [400, 400]
-    assert reuse(1)[1]["step"] == 50
+        b = core.board(con, 1)
+        assert [s["total"] for s in b["shares"]] == [325] * 4 and b["products"][1]["crates"] == [(4, 1)]
+    assert reuse(1)[1]["sub"] == "g"
 
 
 def test_step_added_to_an_old_database(base):
     take(1, 5)
     with db.write() as con:
-        con.execute("ALTER TABLE products DROP COLUMN step")
+        for col in ("step", "base", "sub"):
+            con.execute(f"ALTER TABLE products DROP COLUMN {col}")
     db.init()
     assert q("SELECT step FROM products") == 100 and q("SELECT qty FROM orders") == 5

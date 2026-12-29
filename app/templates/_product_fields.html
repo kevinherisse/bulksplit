@@ -9,11 +9,15 @@
       <input class="input" name="{{ pre }}price" inputmode="decimal" aria-label="Prix de la caisse" value="{{ v if v is string else v|euros|replace(' €','') }}" placeholder="24,50"></div>{% endfor %}
     {% if not frozen %}<button type="button" class="btn" data-variant="ghost" data-size="sm" data-add-format>+ Autre format</button>{% endif %}
   </fieldset>
-  {% set step, unit = (p.step if p else 100), (p.unit if p else 'kg') %}
-  <div class="field"><label for="{{ pre }}step">Chacun peut prendre par</label>
-    {% if frozen %}<input type="hidden" name="{{ pre }}step" value="{{ step }}"><p class="muted">{{ 1|qte(step) }} {{ unit }}</p>
-    {% else %}<select class="select" id="{{ pre }}step" name="{{ pre }}step">{% for s in STEPS %}<option value="{{ s }}" {% if s == step %}selected{% endif %}>{{ 1|qte(s) }}{{ {10: ' (un dixième)', 25: ' (un quart)', 50: ' (la moitié)'}.get(s, '') }}</option>{% endfor %}</select>
-    <small class="muted">Avec 0,5, on peut couper en deux un kilo ou un paquet.</small>{% endif %}</div>
+  {% if frozen %}<p class="muted">Part minimale : {{ 1|qte(p) }}. Elle ne change plus pendant l'ajustement.</p>
+  {% else %}{% set part = step_form(p) %}<div class="part-size stack">
+    <div class="two">
+      <div class="field"><label for="{{ pre }}part_n">Part minimale</label><input class="input" id="{{ pre }}part_n" name="{{ pre }}part_n" inputmode="decimal" value="{{ part.n }}" placeholder="1" maxlength="8"></div>
+      <div class="field"><label for="{{ pre }}part_u">Comptée en</label><select class="select" id="{{ pre }}part_u" name="{{ pre }}part_u">
+        <option value="" {% if not part.u %}selected{% endif %}>{{ p.unit if p and p.id else 'unité entière' }}</option><option value="g" {% if part.u == 'g' %}selected{% endif %}>g</option><option value="ml" {% if part.u == 'ml' %}selected{% endif %}>ml</option></select></div>
+    </div>
+    <div class="field weight"><label for="{{ pre }}weight">{{ 'Contenu de 1 ' ~ p.unit if p and p.id else 'Contenu d\'une unité' }}, en g ou ml</label><input class="input" id="{{ pre }}weight" name="{{ pre }}weight" inputmode="numeric" value="{{ part.w }}" placeholder="600" maxlength="7"><small class="muted">Inutile pour un produit au kilo ou au litre.</small></div>
+    <small class="muted">Ce que chaque appui sur + ajoute. Par exemple 450 g pour couper en deux un lot de 900 g.</small></div>{% endif %}
   <details><summary class="btn" data-variant="ghost" data-size="sm">Unité, emoji, couleur, photo</summary><div class="more stack">
     <div class="field"><label for="{{ pre }}unit">Unité</label><input class="input" id="{{ pre }}unit" name="{{ pre }}unit" value="{{ p.unit if p else 'kg' }}" maxlength="12"></div>
     <div class="two">

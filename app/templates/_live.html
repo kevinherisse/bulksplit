@@ -17,7 +17,7 @@
 <section class="todo" aria-label="Caisses à compléter">
   {% if todo %}<h2>{{ 'Une caisse' if todo|length == 1 else todo|length ~ ' caisses' }} à compléter</h2>
   <p>Touche un produit pour aider à le finir.</p>
-  <ul>{% for p in todo %}<li><a class="btn" data-variant="outline" href="#produit-{{ p.id }}"><span>{{ p.emoji }} {{ p.name }}</span><strong>+{{ p.missing|qte(p.step) }} {{ p.unit }}</strong></a></li>{% endfor %}</ul>
+  <ul>{% for p in todo %}<li><a class="btn" data-variant="outline" href="#produit-{{ p.id }}"><span>{{ p.emoji }} {{ p.name }}</span><strong>+{{ p.missing|qte(p) }}</strong></a></li>{% endfor %}</ul>
   {% else %}<h2>Tout tombe juste, bravo !</h2><p>Il n'y a plus rien à compléter.</p>{% endif %}
 </section>{% endif %}
 {% if c.phase in ('ouverte','ajustement') %}
@@ -35,7 +35,7 @@
 <article class="card mine" id="ma-part">
   <header><h2>Ta part</h2>{% if c.phase in ('ouverte','ajustement') %}<p>C'est enregistré, rien d'autre à faire. Le total est une estimation, au meilleur prix pour la quantité du groupe. Il sera fixé quand les caisses seront pleines.</p>{% endif %}</header>
   <section>
-    <ul class="lines">{% for l in mine.lines %}<li><span>{{ l.name }}, {{ l.qty|qte(l.step) }} {{ l.unit }}</span><span>{{ l.cents|euros }}</span></li>{% endfor %}
+    <ul class="lines">{% for l in mine.lines %}<li><span>{{ l.name }}, {{ l.qty|qte(l) }}</span><span>{{ l.cents|euros }}</span></li>{% endfor %}
       {% if mine.shipping %}<li><span>Frais de port</span><span>{{ mine.shipping|euros }}</span></li>{% endif %}
       <li class="sum"><span>Total</span><span>{{ mine.total|euros }}</span></li></ul>
     {% if c.phase in ('paiement','commandee') %}

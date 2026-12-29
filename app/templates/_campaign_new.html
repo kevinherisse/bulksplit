@@ -12,6 +12,6 @@
     <h3>Produits</h3>
     {% if draft.depuis %}<p class="muted">Produits importés. Change ce que tu veux, l'ancienne campagne n'est pas modifiée.</p>{% endif %}
     <div class="stack" data-rows>{% for r in draft.rows %}{{ row(r) }}{% endfor %}</div>
-    <template data-row-model>{{ row({'i': '__i__', 'src': '', 'name': '', 'emoji': '', 'color': '', 'unit': 'kg', 'step': 100, 'formats': []}) }}</template>
+    <template data-row-model>{{ row({'i': '__i__', 'src': '', 'name': '', 'emoji': '', 'color': '', 'unit': 'kg', 'formats': []}) }}</template>
     <button type="button" class="btn" data-variant="outline" data-add-row>+ Ajouter un produit</button>
     <button class="btn">Créer la campagne</button></form></section></article>

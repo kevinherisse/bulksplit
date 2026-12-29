@@ -52,7 +52,9 @@ CREATE TABLE IF NOT EXISTS products(
   name TEXT NOT NULL, unit TEXT NOT NULL DEFAULT 'kg',
   emoji TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '#ee7d1a',
   locked INTEGER NOT NULL DEFAULT 0,
-  step INTEGER NOT NULL DEFAULT 100 CHECK(step > 0),   -- pas de partage, en centièmes d'unité
+  step INTEGER NOT NULL DEFAULT 100 CHECK(step > 0),   -- pas de partage, en sous-unités
+  base INTEGER NOT NULL DEFAULT 100 CHECK(base > 0),   -- sous-unités dans une unité : 100, ou son poids
+  sub TEXT NOT NULL DEFAULT '',                        -- 'g', 'ml', ou '' pour des centièmes d'unité
   -- Dernier appui ayant rempli la caisse, pour pouvoir l'annuler.
   lock_user INTEGER, lock_at REAL NOT NULL DEFAULT 0, lock_delta INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS photos(
@@ -137,6 +139,10 @@ def init() -> None:
     # Pas de partage : 1 unité jusque-là, les quantités déjà prises restent justes.
     if "step" not in [r["name"] for r in con.execute("PRAGMA table_info(products)")]:
         con.execute("ALTER TABLE products ADD COLUMN step INTEGER NOT NULL DEFAULT 100 CHECK(step > 0)")
+    # Pas saisi en grammes ou en millilitres.
+    if "base" not in [r["name"] for r in con.execute("PRAGMA table_info(products)")]:
+        con.execute("ALTER TABLE products ADD COLUMN base INTEGER NOT NULL DEFAULT 100 CHECK(base > 0)")
+        con.execute("ALTER TABLE products ADD COLUMN sub TEXT NOT NULL DEFAULT ''")
     # Fin des SMS par OVH et des e-mails aux membres : ce qui ne sert plus est effacé.
     if "channel" in [r["name"] for r in con.execute("PRAGMA table_info(users)")]:
         con.execute("BEGIN IMMEDIATE")

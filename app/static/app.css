@@ -112,3 +112,4 @@ form:has([name=is_admin]:not(:checked)) .admin-mail{display:none}
 .sizes,.state{margin:.25rem 0 0;font-size:.875rem;color:var(--muted-foreground)}.state strong{color:var(--foreground)}
 @media (max-width:22.5rem){.line{column-gap:.5rem}.line .thumb{width:2.25rem;height:2.25rem}.line .stepper{gap:0}.top{flex-wrap:wrap}}
 .stepper .qty small{font-size:.8125rem}
+.part-size .select{width:100%;min-height:2.75rem;font-size:1rem}.part-size:has(option[value=""]:checked) .weight{display:none}

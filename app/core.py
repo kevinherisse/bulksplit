@@ -1,5 +1,6 @@
 """Règles métier : phases, caisses, verrouillage, parts de chacun."""
 import hashlib
+import math
 import re
 import time
 import unicodedata
@@ -107,23 +108,73 @@ def formats(con, pid: int) -> dict[int, int]:
         "SELECT * FROM formats WHERE product_id=? ORDER BY size", (pid,))}
 
 
-STEPS = (10, 25, 50, 100, 200, 500)    # pas proposés, en centièmes d'unité
+WHOLE = (100, 100, "")                 # pas d'une unité entière : (pas, base, sous-unité)
+BIG = {"g": "kg", "ml": "L"}
 
 
-def amount(n: int, step: int = 100) -> str:
-    """`n` pas écrits en unités : 3 pas de 50 donnent « 1,5 »."""
-    whole, cents = divmod(n * step, 100)
-    return f"{whole},{cents:02d}".rstrip("0") if cents else str(whole)
+def _decimal(n: int, base: int) -> str:
+    """n / base à la française, sans zéros inutiles (base : 100 ou 1000)."""
+    whole, rest = divmod(n, base)
+    return f"{whole},{rest:0{len(str(base)) - 1}d}".rstrip("0") if rest else str(whole)
 
 
-def in_steps(sizes: dict[int, int], step: int) -> dict[int, int]:
+def measure(n: int, p) -> tuple[str, str]:
+    """`n` pas du produit `p`, en nombre et unité lisibles : 1,5 paquet, 450 g, 1,2 kg."""
+    n *= p["step"]
+    if not p["sub"]:
+        return _decimal(n, 100), p["unit"]
+    return (_decimal(n, 1000), BIG[p["sub"]]) if n >= 1000 else (str(n), p["sub"])
+
+
+def amount(n: int, p) -> str:
+    return " ".join(measure(n, p))
+
+
+def progress(n: int, goal: int, p) -> str:
+    """« 5/9 kg », « 300/600 g » ou « 450 g/1,8 kg »."""
+    (a, ua), (b, ub) = measure(n, p), measure(goal, p)
+    return f"{a}/{b} {ub}" if ua == ub or not n else f"{a} {ua}/{b} {ub}"
+
+
+def parse_step(unit: str, number: str, sub: str, weight: str) -> tuple[int, int, str]:
+    """Le pas tel que saisi : « 150 », « g », pour un lot de « 600 » g. Vide = une unité entière."""
+    number, weight = (re.sub(r"\s", "", x).replace(",", ".") for x in (number, weight))
+    if not number:
+        return WHOLE
+    if not sub:
+        if not re.fullmatch(r"\d{1,3}(\.\d{1,2})?", number) or not float(number):
+            raise Refus("La part minimale n'est pas valide. Exemple : 0,5.")
+        return round(float(number) * 100), 100, ""
+    if sub not in BIG:
+        raise Refus("Choisis une part en g, en ml ou en unités.")
+    if not re.fullmatch(r"\d{1,6}", number) or not int(number):
+        raise Refus(f"La part minimale doit être un nombre entier de {sub}.")
+    if unit.strip().lower() in {"g": ("kg", "kilo", "kilos"), "ml": ("l", "litre", "litres")}[sub]:
+        weight = "1000"
+    if not re.fullmatch(r"\d{1,6}", weight) or not int(weight):
+        raise Refus(f"Indique combien de {sub} contient 1 {unit.strip()}.")
+    return int(number), int(weight), sub
+
+
+def step_form(p) -> dict:
+    """Valeurs du formulaire : ce qui vient d'être saisi, sinon ce qui est enregistré."""
+    if not p:
+        return {"n": "1", "u": "", "w": ""}
+    if "part_n" in p:
+        return {"n": p["part_n"], "u": p["part_u"], "w": p["weight"]}
+    found = re.search(r"(\d+(?:[.,]\d+)?)\s*(kg|g|ml|cl|l)\b", p["name"], re.I)     # « (lot de 600 g) »
+    guess = round(float(found[1].replace(",", ".")) * {"kg": 1000, "l": 1000, "cl": 10}.get(found[2].lower(), 1)) if found else ""
+    step, base, sub = p.get("step", 100), p.get("base", 100), p.get("sub", "")
+    return {"n": str(step), "u": sub, "w": str(base)} if sub else {"n": _decimal(step, 100), "u": "", "w": str(guess)}
+
+
+def in_steps(sizes: dict[int, int], step: int, base: int) -> dict[int, int]:
     """Les mêmes caisses, comptées en pas. Tous les calculs se font ainsi, en nombres entiers."""
-    return {k * 100 // step: price for k, price in sizes.items()}
+    return {k * base // step: price for k, price in sizes.items()}
 
 
 def crates(con, pid: int) -> dict[int, int]:
-    step = con.execute("SELECT step FROM products WHERE id=?", (pid,)).fetchone()[0]
-    return in_steps(formats(con, pid), step)
+    return in_steps(formats(con, pid), *con.execute("SELECT step, base FROM products WHERE id=?", (pid,)).fetchone())
 
 
 def fill(sizes: dict[int, int], total: int) -> dict:
@@ -226,17 +277,23 @@ def drop_product(product_id: int) -> None:
         con.execute("DELETE FROM products WHERE id=?", (product_id,))  # et ses formats
 
 
-def _product_fields(name: str, unit: str, sizes: dict[int, int], step: int = 100) -> tuple:
+def _product_fields(name: str, unit: str, sizes: dict[int, int], step: tuple = WHOLE) -> tuple:
     name, unit = name.strip()[:60], unit.strip()[:12]
     if not name or not unit:
         raise Refus("Il faut un nom et une unité.")
     if not 1 <= len(sizes) <= 8 or not all(1 <= k <= 1000 for k in sizes):
         raise Refus("Il faut entre 1 et 8 formats de caisse, avec leur prix.")
-    if step not in STEPS:
-        raise Refus("Ce pas n'est pas proposé.")
-    if bad := [k for k in sizes if k * 100 % step]:
-        raise Refus(f"Une caisse de {bad[0]} {unit} ne se partage pas par {amount(1, step)} {unit}. Choisis un autre pas.")
-    return name, unit, step
+    part, base, sub = step
+    common = math.gcd(*(k * base for k in sizes))
+    if common % part:
+        near = [max((d for d in range(1, min(part, common) + 1) if common % d == 0)),
+                min((d for d in range(part, common + 1) if common % d == 0), default=0)]
+        say = [amount(1, {"step": d, "base": base, "sub": sub, "unit": unit}) for d in near if d]
+        raise Refus(f"Avec une part de {amount(1, {'step': part, 'base': base, 'sub': sub, 'unit': unit})}, les caisses"
+                    f" ne tombent pas juste. Essaie {' ou '.join(say)}.")
+    if max(sizes) * base // part > 1000:
+        raise Refus("Cette part est trop petite pour la taille des caisses.")
+    return name, unit, part, base, sub
 
 
 def parse_formats(sizes: list[str], prices: list[str]) -> dict[int, int]:
@@ -277,16 +334,16 @@ def _save_photo(con, pid: int, photo: bytes | None) -> None:
                     (pid, photo, hashlib.sha256(photo).hexdigest()[:12]))
 
 
-def _insert_product(con, cid: int, name: str, unit: str, step: int, sizes: dict[int, int],
+def _insert_product(con, cid: int, name: str, unit: str, step: int, base: int, sub: str, sizes: dict[int, int],
                     emoji: str, color: str, photo: bytes | None) -> None:
-    pid = con.execute("INSERT INTO products(campaign_id,name,unit,step,emoji,color) VALUES(?,?,?,?,?,?)",
-                      (cid, name, unit, step, emoji, color)).lastrowid
+    pid = con.execute("INSERT INTO products(campaign_id,name,unit,step,base,sub,emoji,color) VALUES(?,?,?,?,?,?,?,?)",
+                      (cid, name, unit, step, base, sub, emoji, color)).lastrowid
     _save_formats(con, pid, sizes)
     _save_photo(con, pid, photo)
 
 
 def add_product(cid: int, name: str, unit: str, sizes: dict[int, int], emoji: str | None = None,
-                color: str | None = None, photo: bytes | None = None, step: int = 100) -> None:
+                color: str | None = None, photo: bytes | None = None, step: tuple = WHOLE) -> None:
     fields, skin = _product_fields(name, unit, sizes, step), _look(name, emoji, color)
     with db.write() as con:
         if _campaign(con, cid)["phase"] != "ouverte":
@@ -295,24 +352,26 @@ def add_product(cid: int, name: str, unit: str, sizes: dict[int, int], emoji: st
 
 
 def edit_product(pid: int, name: str, unit: str, sizes: dict[int, int], emoji: str | None = None,
-                 color: str | None = None, photo: bytes | None = None, step: int | None = None) -> None:
+                 color: str | None = None, photo: bytes | None = None, step: tuple | None = None) -> None:
     """`step` absent : le pas ne change pas. Les quantités déjà prises gardent la même valeur."""
     skin = _look(name, emoji, color)
     with db.write() as con:
         p = _product(con, pid)
-        fields = _product_fields(name, unit, sizes, step or p["step"])
-        new = fields[-1]
+        fields = _product_fields(name, unit, sizes, step or (p["step"], p["base"], p["sub"]))
+        part, base = fields[2:4]
         if p["phase"] not in ("ouverte", "ajustement"):
             raise Refus("Les paiements sont ouverts : le prix ne peut plus changer.")
         if p["phase"] == "ajustement" and set(sizes) != set(formats(con, pid)):
             raise Refus("Les tailles de caisse ne changent plus pendant l'ajustement.")
-        if new != p["step"]:
+        if part * p["base"] != p["step"] * base:
             if p["phase"] == "ajustement":
                 raise Refus("Le pas ne change plus pendant l'ajustement.")
-            if con.execute("SELECT 1 FROM orders WHERE product_id=? AND qty*?%?<>0", (pid, p["step"], new)).fetchone():
-                raise Refus(f"Quelqu'un a déjà pris une quantité qui ne se compte pas par {amount(1, new)} {fields[1]}.")
-            con.execute("UPDATE orders SET qty=qty*?/? WHERE product_id=?", (p["step"], new, pid))
-        con.execute("UPDATE products SET name=?, unit=?, step=?, emoji=?, color=? WHERE id=?",
+            if con.execute("SELECT 1 FROM orders WHERE product_id=? AND qty*?%?<>0",
+                           (pid, p["step"] * base, part * p["base"])).fetchone():
+                raise Refus(f"Quelqu'un a déjà pris une quantité qui ne se compte pas par"
+                            f" {amount(1, {'step': part, 'base': base, 'sub': fields[4], 'unit': fields[1]})}.")
+            con.execute("UPDATE orders SET qty=qty*?/? WHERE product_id=?", (p["step"] * base, part * p["base"], pid))
+        con.execute("UPDATE products SET name=?, unit=?, step=?, base=?, sub=?, emoji=?, color=? WHERE id=?",
                     (*fields, *skin, pid))
         _save_formats(con, pid, sizes)
         _save_photo(con, pid, photo)
@@ -396,7 +455,8 @@ def new_campaign(name: str, dates: dict | None = None, shipping: tuple[int, str]
     `src` est le produit d'origine s'il est importé : sa photo est reprise si `photo` vaut None.
     """
     fields = _campaign_fields(name, dates or {})
-    ready = [(_product_fields(p["name"], p["unit"], p["sizes"], p.get("step", 100)), p["sizes"],
+    ready = [(_product_fields(p["name"], p["unit"], p["sizes"],
+                              (p.get("step", 100), p.get("base", 100), p.get("sub", ""))), p["sizes"],
               _look(p["name"], p.get("emoji"), p.get("color")), p.get("photo"), p.get("src")) for p in products]
     with db.write() as con:
         c = current(con)
@@ -515,7 +575,7 @@ def shares(con, cid: int) -> list[dict]:
                 "reference": reference(cid, r["user_id"], r["name"]), "method": "",
                 "announced": False, "shipping": 0, "delivered": True})
             s["lines"].append({"id": p["id"], "name": p["name"], "emoji": p["emoji"], "qty": r["qty"],
-                               "unit": p["unit"], "step": p["step"], "cents": cents, "delivered": r["delivered"]})
+                               "unit": p["unit"], "step": p["step"], "base": p["base"], "sub": p["sub"], "cents": cents, "delivered": r["delivered"]})
             s["delivered"] = s["delivered"] and bool(r["delivered"])
             s["total"] += cents
     c = _campaign(con, cid)
@@ -621,7 +681,7 @@ def board(con, uid: int) -> dict:
                          " WHERE campaign_id=? ORDER BY p.id", (c["id"],)).fetchall():
         rows = con.execute("SELECT user_id AS id, qty FROM orders WHERE product_id=? AND qty>0", (p["id"],)).fetchall()
         total, sizes = sum(r["qty"] for r in rows), formats(con, p["id"])
-        steps = in_steps(sizes, p["step"])
+        steps = in_steps(sizes, p["step"], p["base"])
         mine = next((r["qty"] for r in rows if r["id"] == uid), 0)
         products.append({**dict(p), **fill(steps, total), **picture(max(steps), total, mine),
                          "shared": min(steps) > 1,

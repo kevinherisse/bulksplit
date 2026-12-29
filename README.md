@@ -22,7 +22,7 @@ them together until every crate is full. The interface is in French only for now
 ## Ce que ça sait faire
 
 - Plusieurs formats de caisse par produit (2, 6, 9 kg) : la combinaison la moins chère est trouvée toute seule.
-- Un pas par produit : on peut partager un paquet en deux ou un kilo en quatre.
+- Un pas par produit : on peut partager un paquet en deux, ou un lot de 600 g par 150 g.
 - Clics simultanés sans conflit : deux personnes ne peuvent pas prendre la même dernière place.
 - **Aucun compte à créer** : un lien d'invitation pour tout le groupe, chacun donne son prénom et commande.
 - Un lien personnel, facultatif, pour revenir depuis un autre appareil.
