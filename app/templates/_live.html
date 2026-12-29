@@ -24,7 +24,7 @@
 <div class="products">
 {% for p in products %}
   <article id="produit-{{ p.id }}" class="card product {% if p.locked %}locked{% endif %}" data-size="sm" style="--fruit:{{ p.color }}">
-    <header>{% include "_thumb.html" %}<div><h2>{{ p.name }}</h2><p>{{ 'Caisses' if p.formats|length > 1 else 'Caisse' }} : {% for k, v in p.formats %}{{ k }} {{ p.unit }} à {{ v|euros }}{{ ', ' if not loop.last }}{% endfor %}{% set k, v = p.formats|last %}{% if k > 1 %}<br>soit {{ (v / k)|round|int|euros }} / {{ p.unit }}{% endif %}</p></div></header>
+    <header>{% include "_thumb.html" %}<div><h2>{{ p.name }}</h2><p class="price"><strong>{{ p.unit_price|euros }} / {{ p.unit }}</strong>{% if p.formats|length > 1 %} au maximum{% endif %}</p>{% if (p.formats|last)[0] > 1 %}<p>{{ 'Caisses' if p.formats|length > 1 else 'Caisse' }} de {% for k, v in p.formats %}{{ k }}{{ '' if loop.last else ' ou ' if loop.revindex0 == 1 else ', ' }}{% endfor %} {{ p.unit }}</p>{% endif %}</div></header>
     <section>
       <div class="crates" role="img" aria-label="{{ p.total }} sur {{ p.target }} {{ p.unit }}, dont {{ p.mine }} pour toi">
         {% if p.full %}<span class="boxes">{% for _ in range(p.full) %}{% include "_crate.html" %}{% endfor %}</span>{% endif %}
@@ -57,7 +57,7 @@
 
 {% if mine %}
 <article class="card mine" id="ma-part">
-  <header><h2>Ta part</h2>{% if c.phase in ('ouverte','ajustement') %}<p>C'est enregistré, rien d'autre à faire. Le total est une estimation : il sera fixé quand les caisses seront pleines.</p>{% endif %}</header>
+  <header><h2>Ta part</h2>{% if c.phase in ('ouverte','ajustement') %}<p>C'est enregistré, rien d'autre à faire. Le total est une estimation, au meilleur prix pour la quantité du groupe. Il sera fixé quand les caisses seront pleines.</p>{% endif %}</header>
   <section>
     <ul class="lines">{% for l in mine.lines %}<li><span>{{ l.name }}, {{ l.qty }} {{ l.unit }}</span><span>{{ l.cents|euros }}</span></li>{% endfor %}
       {% if mine.shipping %}<li><span>Frais de port</span><span>{{ mine.shipping|euros }}</span></li>{% endif %}

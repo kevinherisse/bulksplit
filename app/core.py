@@ -131,6 +131,11 @@ def fill(sizes: dict[int, int], total: int) -> dict:
             "missing": up - total, "excess": total - down, "target": top}
 
 
+def unit_price(sizes: dict[int, int]) -> int:
+    """Prix à l'unité affiché : celui du format le plus cher. La vraie part ne le dépasse jamais."""
+    return max(-(-price // size) for size, price in sizes.items())
+
+
 def _is_full(con, pid: int, total: int) -> bool:
     """Vrai quand il n'y a plus que des caisses du plus grand format."""
     return total > 0 and total % max(formats(con, pid)) == 0
@@ -586,7 +591,7 @@ def board(con, uid: int) -> dict:
         total, sizes = sum(r["qty"] for r in rows), formats(con, p["id"])
         mine = next((r["qty"] for r in rows if r["id"] == uid), 0)
         products.append({**dict(p), **fill(sizes, total), **picture(max(sizes), total, mine),
-                         "total": total, "formats": list(sizes.items()), "mine": mine,
+                         "total": total, "formats": list(sizes.items()), "unit_price": unit_price(sizes), "mine": mine,
                          "undo": bool(p["locked"]) and p["lock_user"] == uid and c["phase"] == "ajustement"
                                  and time.time() - p["lock_at"] < UNDO})
     sh = shares(con, c["id"])

@@ -456,6 +456,23 @@ def test_pay_button_and_announcement(base, monkeypatch):
         assert "j'ai avancé" in web.get("/").text
 
 
+def test_displayed_price_is_a_ceiling(base):
+    core.add_product(1, "Citrons", "kg", {2: 900, 6: 2300, 9: 2800})
+    core.add_product(1, "Olives", "paquet", {1: 800, 4: 1800})
+    core.add_product(1, "Pots", "pot", {1: 700})
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, auth.open_session(1))
+        html = web.get("/").text
+        assert "4,50 € / kg</strong> au maximum" in html and "Caisses de 2, 6 ou 9 kg" in html
+        assert "8,00 € / paquet</strong> au maximum" in html and "7,00 € / pot</strong></p></div>" in html
+        assert "2,78 € / kg</strong></p><p>Caisse de 9 kg" in html
+    for sizes in ({2: 900, 6: 2300, 9: 2800}, {1: 800, 4: 1800}, {5: 1800, 10: 3200}, {9: 2400}, {2: 1800, 6: 5200, 10: 7800}):
+        for total in range(1, 80):
+            assert core.fill(sizes, total)["cost"] <= core.unit_price(sizes) * total
+    assert core.fill({2: 900, 6: 2300, 9: 2800}, 8)["cost"] == 3200                 # 2 + 6 kg
+    assert core.fill({2: 900, 6: 2300, 9: 2800}, 9)["cost"] == 2800                 # une seule grande caisse
+
+
 def test_transfer_details(base, monkeypatch):
     monkeypatch.setattr(config, "IBAN", "FR14 2004 1010 0505 0001 3M02 606")
     monkeypatch.setattr(config, "IBAN_HOLDER", "Zoé Exemple")
