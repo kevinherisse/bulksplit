@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import audience, auth, config, core, db, invite, iphone, jobs, look, mail, main, policy, privacy
+from app import audience, auth, config, core, db, invite, iphone, jobs, look, mail, main, policy, privacy, virement
 
 
 @pytest.fixture
@@ -445,6 +445,24 @@ def test_pay_button_and_announcement(base, monkeypatch):
         assert web.post("/paye", data={"cid": 1, "paid": 0}).status_code == 409
         core.set_payment(1, 1, "")
         assert "j'ai avancé" in web.get("/").text
+
+
+def test_transfer_qr_code(base, monkeypatch):
+    monkeypatch.setattr(config, "IBAN", "fr14 2004 1010 0505 0001 3m02 606")
+    monkeypatch.setattr(config, "IBAN_HOLDER", "Zoé  Exemple")
+    assert virement.payload(2505, "FRUITS1-LEA2").split("\n") == [
+        "BCD", "002", "1", "SCT", "", "Zoé Exemple", "FR1420041010050500013M02606", "EUR25.05", "", "", "FRUITS1-LEA2"]
+    take(1, 9)
+    core.move_phase(1, "ouverte", 1)
+    core.move_phase(1, "ajustement", 1)
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, auth.open_session(1))
+        assert '<div class="qr"><svg' in web.get("/").text
+        for iban, holder in (("FR15 2004 1010 0505 0001 3M02 606", "Zoé"), ("n'importe quoi", "Zoé"), ("", "Zoé"),
+                             ("FR14 2004 1010 0505 0001 3M02 606", "")):              # faute de frappe : pas de QR code
+            monkeypatch.setattr(config, "IBAN", iban)
+            monkeypatch.setattr(config, "IBAN_HOLDER", holder)
+            assert 'class="qr"' not in web.get("/").text
 
 
 def test_undo_only_by_author_and_in_time(base, monkeypatch):

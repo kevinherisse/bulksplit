@@ -99,6 +99,9 @@ variables `SMTP_*`. Sans cela, le code s'affiche dans les journaux.
 `PAY_URL` ajoute un bouton vers ta page de paiement. Si l'adresse contient `{montant}` ou
 `{reference}`, ils sont remplis pour chacun. `IBAN` et `WERO_PHONE` ajoutent ces moyens.
 
+Avec `IBAN` et `IBAN_HOLDER`, la page affiche aussi, sur ordinateur, un QR code de virement européen (EPC, dit
+GiroCode) : l'appli de la banque remplit le virement, si elle sait le lire. Le site le crée lui-même.
+
 ## Développer
 
 ```sh
