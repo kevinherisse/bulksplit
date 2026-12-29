@@ -107,6 +107,24 @@ variables `SMTP_*`. Sans cela, le code s'affiche dans les journaux.
 `{centimes}` (2500) ou `{reference}`, ils sont remplis pour chacun. Pour une page Lydia, ajoute à ton lien
 `&hide_lydia=1&a={centimes}&d={reference}` : le montant est fixé, il reste à choisir le virement bancaire. `IBAN` et `WERO_PHONE` ajoutent ces moyens.
 
+## Sécurité
+
+Pensé pour tourner chez soi, avec des amis qui ne sont pas informaticiens : rien à retenir, et peu à craindre.
+
+- **Entrer** : un lien personnel pour les amis, un code par e-mail pour les admins. Aucun mot de passe à voler.
+  Le code ne marche que sur l'appareil qui l'a demandé, cinq essais au plus. Un inconnu ne peut ni l'essayer ni bloquer l'admin.
+- **Lien partagé ou téléphone perdu** : remplacer le lien d'une personne déconnecte aussi ses appareils.
+  Un admin peut se déconnecter partout depuis « Mon compte ».
+- **Pages** : aucun script venu d'ailleurs, formulaires refusés s'ils viennent d'un autre site, envois limités en taille,
+  photos réencodées, adresses des visites absentes des journaux (elles contiennent les liens personnels).
+- **Conteneur** : sans droits, système en lecture seule, mémoire et processus limités. Il n'écrit que dans `/data`.
+- **Isolement**, au choix : mets l'application sur un réseau Docker `internal: true`, et lance à côté un second conteneur
+  de la même image avec `python -m app.porte`, relié aussi à l'extérieur. Lui seul fait entrer les visites et sortir les
+  e-mails : `PORTE="8000=app:8000 465=ton-serveur-smtp:465"` pour lui, `SMTP_VIA=porte:465` pour l'application.
+
+Ce qui reste ouvert : toute personne qui a le lien de groupe peut entrer et voir la commande, adresse de retrait comprise.
+Désactive-le quand tout le monde est là. Un lien personnel vaut une clé : il ne se partage pas.
+
 ## Développer
 
 ```sh

@@ -19,6 +19,7 @@ ADMIN_EMAIL = env("ADMIN_EMAIL").lower()
 MAIL_MODE = env("MAIL_MODE", "console")
 SMTP_HOST = env("SMTP_HOST")
 SMTP_PORT = int(env("SMTP_PORT") or "465")
+SMTP_VIA = env("SMTP_VIA")      # « porte:465 » si le conteneur n'a pas accès à Internet, voir app/porte.py
 SMTP_USER = env("SMTP_USER")
 SMTP_PASSWORD = env("SMTP_PASSWORD")
 MAIL_FROM = env("MAIL_FROM") or SMTP_USER

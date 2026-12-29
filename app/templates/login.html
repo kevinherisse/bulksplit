@@ -12,7 +12,7 @@
       <button class="btn" data-size="lg">Recevoir mon code</button>
     </form></details></section>
   {% elif step == "code" %}
-    <header><h2>Ton code</h2><p>Si {{ email }} gère ce site, un code vient de partir par e-mail. Pense à regarder dans les indésirables.</p></header>
+    <header><h2>Ton code</h2><p>Si {{ email }} gère ce site, un code vient de partir par e-mail. Regarde aussi dans les indésirables. Rien de nouveau ? Le lien du dernier e-mail reçu marche pendant une heure.</p></header>
     <section><form method="post" action="/connexion/code" class="stack">
       {% if error %}<div class="alert" data-variant="destructive" role="alert"><strong>{{ error|colle }}</strong></div>{% endif %}
       <input type="hidden" name="email" value="{{ email }}">

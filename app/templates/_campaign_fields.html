@@ -9,7 +9,7 @@
     {% for k in w %}<div class="field"><label for="{{ k }}">{{ 'Début' if loop.first else 'Fin' }}</label><input class="input" type="date" id="{{ k }}" name="{{ k }}" value="{{ c[k] }}"></div>{% endfor %}</fieldset>{% endfor %}</div></details>
   <fieldset class="phase"><legend>Retrait (facultatif)</legend>
     <div class="field"><label for="pickup">Date</label><input class="input" type="date" id="pickup" name="pickup" value="{{ c.pickup }}"></div>
-    <div class="field wide"><label for="place">Adresse</label><input class="input" id="place" name="place" value="{{ c.place }}" maxlength="120" placeholder="12 rue des Lilas, Toulouse" autocomplete="street-address"></div></fieldset>
+    <div class="field wide"><label for="place">Adresse</label><input class="input" id="place" name="place" value="{{ c.place }}" maxlength="120" placeholder="12 rue des Lilas, Toulouse" autocomplete="street-address"><small class="muted">Visible par toute personne qui a accès à cette campagne.</small></div></fieldset>
   <fieldset class="ship"><label class="check"><input class="input" type="checkbox" name="ship_on" value="1" {% if c.shipping %}checked{% endif %}> Ajouter des frais de port</label>
     <div class="two"><div class="field"><label for="sa">Montant total (€)</label><input class="input" id="sa" name="ship_amount" inputmode="decimal" value="{{ c.ship_amount if c.ship_amount is defined else c.shipping|nombre if c.shipping }}" placeholder="12,00"></div>
     <div class="field"><label for="sm">Répartition</label><select class="select" id="sm" name="ship_mode"><option value="egal">À parts égales</option><option value="montant" {% if c.ship_mode == 'montant' %}selected{% endif %}>Selon le montant</option></select></div></div></fieldset>

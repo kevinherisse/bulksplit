@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS logins(
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
   code_hash TEXT NOT NULL, link_hash TEXT NOT NULL, created_at REAL NOT NULL,
-  attempts INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0);
+  attempts INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0,
+  device TEXT NOT NULL DEFAULT '');            -- empreinte de l'appareil qui a demandé le code
 CREATE TABLE IF NOT EXISTS sessions(
   token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
   expires_at REAL NOT NULL);
@@ -138,6 +139,10 @@ def init() -> None:
     # Plusieurs campagnes à la fois : le lien de groupe appartient à l'une d'elles.
     if "join_token" not in [r["name"] for r in con.execute("PRAGMA table_info(campaigns)")]:
         con.execute("ALTER TABLE campaigns ADD COLUMN join_token TEXT NOT NULL DEFAULT ''")
+    if "device" not in [r["name"] for r in con.execute("PRAGMA table_info(logins)")]:
+        con.execute("ALTER TABLE logins ADD COLUMN device TEXT NOT NULL DEFAULT ''")
+        con.execute("UPDATE sessions SET expires_at=MIN(expires_at, unixepoch()+30*86400)"
+                    " WHERE user_id IN (SELECT id FROM users WHERE is_admin=1)")      # admins : 30 jours au plus
     if "place" not in [r["name"] for r in con.execute("PRAGMA table_info(campaigns)")]:
         con.execute("ALTER TABLE campaigns ADD COLUMN place TEXT NOT NULL DEFAULT ''")
     con.execute("UPDATE campaigns SET join_token=(SELECT value FROM settings WHERE key='join_token')"

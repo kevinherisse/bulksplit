@@ -1,21 +1,25 @@
 import asyncio
 import hashlib
 import re
+import secrets
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.exceptions import HTTPException
 
-from . import audience, auth, config, core, db, invite, iphone, jobs, look, mail, policy, privacy, setup
+from . import audience, auth, config, core, db, guard, invite, iphone, jobs, look, mail, policy, privacy, setup
 from .core import Refus
 
 HERE = Path(__file__).parent
 COOKIE = "bulksplit"
+CODE = "bulksplit_code"        # appareil qui a demandé un code de connexion
 ASK = "bulksplit_retour"      # appareil qui attend la réponse à « C'est moi »
 
 
@@ -86,20 +90,34 @@ async def _login(request, exc):
     return RedirectResponse("/connexion", 303)
 
 
-@app.middleware("http")
-async def guard(request: Request, call_next):
-    # Un formulaire ne peut venir que de notre propre site (anti-CSRF).
-    if request.method == "POST":
-        origin = request.headers.get("origin")
-        if origin and urlsplit(origin).netloc != request.headers.get("host"):
-            return PlainTextResponse("Origine refusée.", 403)
-    r = await call_next(request)
-    r.headers["X-Content-Type-Options"] = "nosniff"
-    r.headers["X-Frame-Options"] = "DENY"
-    r.headers["Referrer-Policy"] = "same-origin"
-    if not request.url.path.startswith("/static"):
-        r.headers.setdefault("Cache-Control", "no-store")
-    return r
+# Ce qu'on dit quand ça coince : pas de jargon, et toujours une sortie.
+ERRORS = {
+    400: ("Il manque quelque chose", "Reviens en arrière et recommence."),
+    403: ("Action refusée", "Elle ne venait pas de ce site. Rouvre ta commande, puis recommence."),
+    404: ("Cette page n'existe pas", "Le lien est peut-être coupé. Rouvre celui que {nom} t'a envoyé, en entier."),
+    413: ("Envoi trop lourd", "Ajoute moins de photos à la fois, ou des photos plus légères."),
+    500: ("Petite panne", "Ce n'est pas toi. Ce qui était déjà enregistré l'est toujours. Réessaie dans un instant, et préviens {nom} si ça continue.")}
+
+
+def refuse(scope, code: int) -> Response:
+    title, text = ERRORS.get({405: 404, 422: 400}.get(code, code), ERRORS[400 if code < 500 else 500])
+    text = text.replace("{nom}", config.ORGANIZER)
+    if scope["path"].startswith("/api/"):
+        return JSONResponse({"erreur": title}, code)
+    try:
+        return page(Request(scope), "erreur.html", code, title=title, text=text)
+    except Exception:                                 # même la page d'erreur ne s'affiche pas : texte simple
+        return PlainTextResponse(f"{title}. {text}", code)
+
+
+@app.exception_handler(HTTPException)
+@app.exception_handler(RequestValidationError)
+def _refused(request, exc):
+    code = getattr(exc, "status_code", 400)
+    return refuse(request.scope, 413 if isinstance(exc.__cause__, guard.TooBig) else code)
+
+
+app.add_middleware(guard.Guard, refuse=refuse, cookie=COOKIE)
 
 
 def me(request: Request):
@@ -174,17 +192,21 @@ def login_email(request: Request, tasks: BackgroundTasks, email: str = Form(...)
         to = mail.valid(email)
     except Refus as e:
         return page(request, "login.html", 400, step="email", error=str(e), email=email)
-    if msg := auth.create_login(to):
+    device = request.cookies.get(CODE) or secrets.token_urlsafe(24)
+    if msg := auth.create_login(to, device):
         tasks.add_task(mail.send, to, msg)
     # Même réponse pour un inconnu : on ne révèle pas qui est inscrit.
-    return page(request, "login.html", step="code", email=to)
+    r = page(request, "login.html", step="code", email=to)
+    r.set_cookie(CODE, device, max_age=3600, path="/connexion", httponly=True, samesite="lax",
+                 secure=config.BASE_URL.startswith("https"))
+    return r
 
 
 @app.post("/connexion/code", response_class=HTMLResponse)
 def login_code(request: Request, email: str = Form(...), code: str = Form(...)):
-    if token := auth.check_code(email.strip().lower(), code):
+    if token := auth.check_code(email.strip().lower(), code, request.cookies.get(CODE, "")):
         return signed_in(token)
-    return page(request, "login.html", 400, step="code", email=email, error="Code incorrect ou expiré.")
+    return page(request, "login.html", 400, step="code", email=email, error="Code incorrect ou expiré. Tu peux aussi ouvrir le lien reçu dans le même e-mail.")
 
 
 @app.get("/lien/{link}", response_class=HTMLResponse)
@@ -303,6 +325,14 @@ def logout(request: Request):
     return r
 
 
+@app.post("/deconnexion/partout")
+def logout_everywhere(user=Depends(me)):
+    auth.logout_all(user["id"])
+    r = RedirectResponse("/connexion", 303)
+    r.delete_cookie(COOKIE)
+    return r
+
+
 # --- Mon compte ---------------------------------------------------------------
 
 @app.get("/confidentialite", response_class=HTMLResponse)
@@ -327,7 +357,7 @@ def my_link(request: Request, later: str = Form(""), new: str = Form(""), user=D
             con.execute("UPDATE users SET asked=1 WHERE id=?", (user["id"],))
         return RedirectResponse("/", 303)
     try:
-        return render_me(request, user, link=invite.personal_link(user["id"], bool(new)))
+        return render_me(request, user, link=invite.personal_link(user["id"], bool(new), keep=request.cookies.get(COOKIE, "")))
     except Refus as e:
         return render_me(request, user, str(e), 409)
 

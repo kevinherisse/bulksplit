@@ -4,12 +4,20 @@ services:
     restart: unless-stopped
     env_file: .env
     volumes: [data:/data]
+    # L'application ne peut écrire que dans /data et /tmp, et ne peut pas épuiser la machine.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=128m,mode=1777,noexec,nosuid,nodev"]
+    pids_limit: 100
+    mem_limit: 640m
   caddy:
     image: caddy:2
     restart: unless-stopped
     ports: ["80:80", "443:443"]
     command: caddy reverse-proxy --from ${DOMAIN:?Renseigne DOMAIN dans .env} --to app:8000
     volumes: [caddy:/data]
+    security_opt: ["no-new-privileges:true"]
 volumes:
   data:
   caddy:

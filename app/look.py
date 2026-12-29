@@ -1,11 +1,13 @@
 """Apparence d'un produit : couleur et emoji proposés, photo réduite."""
 import io
 import re
+import threading
 import unicodedata
 
 from PIL import Image, ImageOps
 
 MAX_UPLOAD = 15_000_000
+_one = threading.Lock()      # une photo à la fois : la mémoire du serveur reste bornée
 DEFAULT = ("🧺", "#ee7d1a")
 # Le premier mot-clé trouvé gagne : du plus précis au plus général.
 GUESSES = [
@@ -60,8 +62,9 @@ def shrink(raw: bytes) -> bytes:
     if len(raw) > MAX_UPLOAD:
         raise BadLook("Photo trop lourde (15 Mo maximum).")
     try:
-        with Image.open(io.BytesIO(raw), formats=["JPEG", "PNG", "WEBP"]) as im:
-            if im.width * im.height > 60_000_000:
+        with _one, Image.open(io.BytesIO(raw), formats=["JPEG", "PNG", "WEBP"]) as im:
+            # Un JPEG se lit directement en petit ; les autres doivent être ouverts en entier.
+            if im.width * im.height > (60_000_000 if im.format == "JPEG" else 25_000_000):
                 raise BadLook("Photo trop grande.")
             im.draft("RGB", (640, 640))
             im = ImageOps.exif_transpose(im).convert("RGBA")

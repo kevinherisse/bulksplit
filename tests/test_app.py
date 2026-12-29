@@ -1,5 +1,9 @@
+import asyncio
 import io
 import re
+import smtplib
+import socket
+import time
 from datetime import datetime
 import threading
 
@@ -7,7 +11,9 @@ import pytest
 from fastapi import testclient
 from PIL import Image
 
-from app import audience, auth, config, core, db, invite, iphone, jobs, look, mail, main, policy, privacy
+from app import audience, auth, config, core, db, guard, invite, iphone, jobs, look, mail, main, policy, porte, privacy
+
+DEVICE = "appareil-de-test"
 
 
 def plain(text: str) -> str:
@@ -50,7 +56,7 @@ def admin_session():
 
 
 def code_of(email="chef@exemple.fr"):
-    return re.search(r"\b\d{6}\b", auth.create_login(email)).group()
+    return re.search(r"\b\d{6}\b", auth.create_login(email, DEVICE)).group()
 
 
 def reuse(cid):
@@ -184,16 +190,16 @@ def test_code_attempts_and_link(base):
     main.save_user("Chef", "", True, "chef@exemple.fr")
     main.save_user("Bis", "", True, "bis@exemple.fr")
     p, code = "chef@exemple.fr", code_of()
-    assert auth.create_login(p) is None                    # trop tôt pour un second code
+    assert auth.create_login(p, DEVICE) is None                    # trop tôt pour un second code
     wrong = "000000" if code != "000000" else "111111"
     for _ in range(5):
-        assert auth.check_code(p, wrong) is None
-    assert auth.check_code(p, code) is None                # bloqué après 5 essais
+        assert auth.check_code(p, wrong, DEVICE) is None
+    assert auth.check_code(p, code, DEVICE) is None                # bloqué après 5 essais
     p, code = "bis@exemple.fr", code_of("bis@exemple.fr")
-    assert auth.check_code(p, code) and auth.check_code(p, code) is None
+    assert auth.check_code(p, code, DEVICE) and auth.check_code(p, code, DEVICE) is None
     with db.write() as con:
         con.execute("DELETE FROM logins")
-    link = auth.create_login(p).rsplit("/", 1)[1]
+    link = re.search(r"/lien/(\S+)", auth.create_login(p, DEVICE))[1]
     token = auth.check_link(link)
     assert auth.user_for(token)["name"] == "Bis" and auth.check_link(link) is None
     main.remove_user(auth.user_for(token)["id"], 999)
@@ -358,7 +364,7 @@ def test_participants_do_not_see_each_other(base):
 def test_site_name_from_environment(base, monkeypatch):
     monkeypatch.setattr(config, "SITE_NAME", "Les fruits du quartier")
     main.save_user("Chef", "", True, "chef@exemple.fr")
-    assert "Les fruits du quartier" in auth.create_login("chef@exemple.fr")
+    assert "Les fruits du quartier" in auth.create_login("chef@exemple.fr", DEVICE)
     with TestClient(main.app) as web:
         assert "<title>Les fruits du quartier</title>" in web.get("/connexion").text
         web.cookies.set(main.COOKIE, auth.open_session(1))
@@ -1418,3 +1424,245 @@ def test_numbers_stay_with_their_unit(base):
             seen = re.sub(r"<[^>]+>", "\n", r.raw_text)
             assert r.status_code == 200 and not re.findall(r".*(?:\d (?:kg|g|L|ml|cl)\b|\d €|€ /).*", seen), r.url
         assert "€&nbsp;/&nbsp;kg" in pages[0].raw_text and "2\u00a0kg" in pages[4].raw_text
+
+
+# --- Sécurité ---
+
+def chef():
+    main.save_user("Chef", "", True, "chef@exemple.fr")
+    return q("SELECT id FROM users WHERE is_admin=1")
+
+
+def visitor(uid=None):
+    web = TestClient(main.app, raise_server_exceptions=False, follow_redirects=False)
+    if uid:
+        web.cookies.set(main.COOKIE, auth.open_session(uid))
+    return web
+
+
+def routes():
+    """Toutes les adresses de l'application, avec un numéro à la place des paramètres."""
+    for r in main.app.routes:
+        for method in getattr(r, "methods", None) or ():
+            if method in ("GET", "POST"):
+                yield method, re.sub(r"\{[^}]+\}", "1", r.path)
+
+
+def test_admin_routes_are_closed_to_everyone_else(base):
+    admin = [(m, p) for m, p in routes() if p.startswith("/admin")]
+    assert len(admin) > 15
+    with visitor() as nobody, visitor(1) as member:
+        before = "\n".join(db.connect().iterdump())
+        for m, p in admin:
+            for web, who in ((nobody, "inconnu"), (member, "membre")):
+                r = web.request(m, p, data={"cid": 1, "uid": 1, "pid": 1, "name": "x"} if m == "POST" else None)
+                assert r.status_code in (303, 403, 404), (who, m, p, r.status_code)
+                if r.status_code == 303:
+                    assert r.headers["location"] in ("/connexion", "/"), (who, m, p, r.headers["location"])
+        assert "\n".join(db.connect().iterdump()) == before           # et rien n'a changé
+
+
+def test_nothing_is_open_without_logging_in(base):
+    """Les seules pages qui répondent à un inconnu. Une nouvelle route publique doit être ajoutée ici exprès."""
+    with visitor() as web:
+        answered = {p for m, p in routes() if m == "GET" and web.get(p).status_code == 200}
+    assert answered == {"/connexion", "/sante", "/confidentialite", "/lien/1"}
+
+
+def test_headers_on_every_answer(base):
+    with visitor(1) as web:
+        for r in (web.get("/"), web.get("/connexion"), web.get("/rien"), web.get("/static/theme.js"),
+                  web.post("/quantite", headers={"Origin": "https://mechant.fr"})):
+            csp = r.headers["content-security-policy"]
+            assert "default-src 'none'" in csp and "script-src 'self';" in csp and "frame-ancestors 'none'" in csp
+            assert r.headers["x-content-type-options"] == "nosniff" and r.headers["x-frame-options"] == "DENY"
+            assert "server" not in r.headers
+        assert web.get("/").headers["cache-control"] == "no-store"
+
+
+def test_pages_have_no_inline_script(base):
+    with visitor(chef()) as web:
+        for p in ("/", "/connexion", "/moi", "/confidentialite", "/admin", "/admin/utilisateurs"):
+            text = web.get(p).text
+            assert not re.search(r"<script(?![^>]*\bsrc=)|\son\w+=\"|javascript:|<style", text), p
+
+
+def test_forms_only_from_our_own_site(base):
+    with visitor(1) as web:
+        form = {"pid": 1, "delta": 1}
+        for headers in ({"Origin": "https://mechant.fr"}, {"Origin": "null"}, {"Sec-Fetch-Site": "cross-site"},
+                        {"Sec-Fetch-Site": "same-site"}):
+            r = web.post("/quantite", data=form, headers=headers)
+            assert r.status_code == 403 and "Action refusée" in r.text, headers
+        assert web.post("/quantite", data=form, headers={"Origin": "http://testserver", "Sec-Fetch-Site": "same-origin"}
+                        ).status_code != 403
+
+
+def test_body_limits(base):
+    big = b"x" * (guard.SMALL + 1)
+
+    def pieces():
+        for _ in range(30):
+            yield b"nom=" + b"x" * 10_000
+    form, boss = {"Content-Type": "application/x-www-form-urlencoded"}, chef()
+    with visitor() as nobody, visitor(1) as member, visitor(boss) as admin:
+        for web in (nobody, member):
+            for path in ("/connexion", "/admin/produit", "/quantite", "/api/sms"):
+                assert web.post(path, content=big, headers=form).status_code == 413, path
+        r = nobody.post("/connexion", content=pieces(), headers=form)         # sans annoncer la taille
+        assert r.status_code == 413 and "Envoi trop lourd" in r.text
+        photo = {"photo": ("a.jpg", big, "image/jpeg")}
+        assert member.post("/admin/produit", files=photo).status_code == 413
+        assert admin.post("/admin/produit", files=photo).status_code != 413
+        assert admin.post("/quantite", content=big, headers=form).status_code == 413
+        assert admin.post("/admin/produit", headers={**form, "Content-Length": str(guard.PHOTOS + 1)}).status_code == 413
+
+
+def test_friendly_error_pages(base, monkeypatch, caplog):
+    with visitor(1) as web:
+        r = web.get("/une/page/perdue")
+        assert r.status_code == 404 and "Cette page n&#39;existe pas" in r.text and "Revenir à ma commande" in r.text
+        r = web.post("/quantite", data={})
+        assert r.status_code == 400 and "Il manque quelque chose" in r.text and "detail" not in r.text
+        assert web.get("/deconnexion").status_code in (404, 405)
+        monkeypatch.setattr(main, "render_me", lambda *a, **k: 1 / 0)
+        r = web.get("/moi")
+        assert r.status_code == 500 and "Petite panne" in r.text and "ZeroDivision" not in r.text
+        assert "Erreur sur une page" in caplog.text
+        monkeypatch.setattr(main, "page", lambda *a, **k: 1 / 0)                   # même la page d'erreur est en panne
+        assert web.get("/moi").text.startswith("Petite panne")
+        assert web.get("/api/rien").json() == {"erreur": "Cette page n'existe pas"}
+
+
+def test_attacker_cannot_lock_the_admin_out(base):
+    chef()
+    p = "chef@exemple.fr"
+    code = code_of()
+    wrong = "000000" if code != "000000" else "111111"
+    for _ in range(50):
+        assert auth.check_code(p, wrong, "autre") is None and auth.check_code(p, code, "autre") is None
+        assert auth.check_code(p, code, "") is None
+    assert auth.check_code(p, code, DEVICE)                       # le vrai appareil n'est pas gêné
+
+
+def test_a_request_by_someone_else_cancels_nothing(base):
+    chef()
+    p = "chef@exemple.fr"
+    code = code_of()
+    with db.write() as con:
+        con.execute("UPDATE logins SET created_at=created_at-60")
+    link = re.search(r"/lien/(\S+)", auth.create_login(p, "autre"))[1]
+    assert auth.check_code(p, code, DEVICE)                       # mon code marche encore
+    assert auth.check_link(link) is None                          # et une fois entré, tout le reste est annulé
+
+
+def test_wrong_codes_have_a_daily_cap(base):
+    chef()
+    p = "chef@exemple.fr"
+    for _ in range(4):
+        code = code_of()
+        for _ in range(5):
+            assert auth.check_code(p, "000000" if code != "000000" else "111111", DEVICE) is None
+        with db.write() as con:
+            con.execute("UPDATE logins SET created_at=created_at-3700")
+    message = auth.create_login(p, DEVICE)
+    assert auth.check_code(p, re.search(r"\b\d{6}\b", message)[0], DEVICE) is None
+    assert auth.check_link(re.search(r"/lien/(\S+)", message)[1])  # le lien de l'e-mail, lui, marche toujours
+
+
+def test_login_link_lasts_one_hour(base):
+    chef()
+    link = re.search(r"/lien/(\S+)", auth.create_login("chef@exemple.fr", DEVICE))[1]
+    with db.write() as con:
+        con.execute("UPDATE logins SET created_at=created_at-3601")
+    assert auth.check_link(link) is None
+
+
+def test_login_page_does_not_reveal_who_exists(base):
+    chef()
+    with visitor() as a, visitor() as b:
+        known = a.post("/connexion", data={"email": "chef@exemple.fr"})
+        unknown = b.post("/connexion", data={"email": "inconnu@exemple.fr"})
+    assert known.status_code == unknown.status_code
+    assert known.text.replace("chef@", "x@") == unknown.text.replace("inconnu@", "x@")
+    assert bool(known.cookies.get(main.CODE)) and bool(unknown.cookies.get(main.CODE))
+
+
+def test_admin_sessions_are_shorter(base):
+    boss = chef()
+    auth.open_session(boss), auth.open_session(1)
+    days = lambda uid: (q("SELECT expires_at FROM sessions WHERE user_id=?", uid) - time.time()) / 86400  # noqa: E731
+    assert round(days(boss)) == auth.ADMIN_DAYS and round(days(1)) == policy.session_days()
+
+
+def test_replacing_a_link_disconnects_the_lost_phone(base):
+    boss = chef()
+    lost, mine, other = auth.open_session(1), auth.open_session(1), auth.open_session(2)
+    old = invite.personal_link(1)
+    assert invite.personal_link(1) == old and auth.user_for(lost)          # le revoir ne change rien
+    assert invite.personal_link(1, new=True, keep=mine) != old
+    assert auth.user_for(mine) and auth.user_for(other) and auth.user_for(lost) is None
+    with visitor(boss) as web:
+        elsewhere = auth.open_session(boss)
+        assert "me déconnecter partout" in web.get("/moi").text
+        assert web.post("/deconnexion/partout").headers["location"] == "/connexion"
+        assert auth.user_for(elsewhere) is None and web.get("/admin").status_code == 303
+    with visitor(1) as web:
+        assert "me déconnecter partout" not in web.get("/moi").text
+
+
+def test_huge_pictures_are_refused(monkeypatch):
+    def bomb(fmt, size):
+        out = io.BytesIO()
+        Image.new("L", size).save(out, fmt)
+        return out.getvalue()
+    for raw in (bomb("PNG", (6000, 5000)), bomb("GIF", (10, 10)), b"<svg onload=alert(1)>", b""):
+        with pytest.raises(look.BadLook):
+            look.shrink(raw)
+    assert look.shrink(bomb("JPEG", (6000, 5000)))                         # une photo de téléphone, elle, passe
+
+
+def test_gate_carries_both_ways_and_nothing_else():
+    async def play():
+        async def shout(reader, writer):
+            writer.write((await reader.read()).upper())
+            await writer.drain()
+            writer.close()
+        there = await asyncio.start_server(shout, "127.0.0.1", 0)
+        port = there.sockets[0].getsockname()[1]
+        here = await asyncio.start_server(porte.gate("127.0.0.1", port), "127.0.0.1", 0)
+        dead = await asyncio.start_server(porte.gate("127.0.0.1", 1), "127.0.0.1", 0)
+
+        async def ask(server, data):
+            r, w = await asyncio.open_connection(*server.sockets[0].getsockname())
+            w.write(data)
+            w.write_eof()
+            try:
+                return await asyncio.wait_for(r.read(), 5)
+            finally:
+                w.close()
+        assert await asyncio.gather(*(ask(here, b"bonjour" * n) for n in (1, 50_000))) == [b"BONJOUR", b"BONJOUR" * 50_000]
+        assert await ask(dead, b"") == b"" and porte._open == 0
+        porte.MOST, most = 0, porte.MOST
+        assert await ask(here, b"") == b""
+        porte.MOST = most
+    asyncio.run(play())
+    assert porte.read("8000=bulksplit:8000 465=smtp.exemple.fr:465") == [(8000, "bulksplit", 8000), (465, "smtp.exemple.fr", 465)]
+
+
+def test_mail_through_the_gate_still_checks_the_real_name(monkeypatch):
+    asked = {}
+
+    class Context:
+        def wrap_socket(self, raw, server_hostname):
+            asked["name"] = server_hostname
+            raise OSError("fin de l'essai")
+    monkeypatch.setattr(socket, "create_connection", lambda to, timeout: asked.update(to=to))
+    monkeypatch.setattr(config, "SMTP_VIA", "porte:465")
+    with pytest.raises(OSError):
+        mail.Smtp("smtp.exemple.fr", 465, timeout=1, context=Context())
+    assert asked == {"to": ("porte", 465), "name": "smtp.exemple.fr"}
+    monkeypatch.setattr(config, "SMTP_VIA", "")
+    with pytest.raises(OSError):
+        mail.Smtp("smtp.exemple.fr", 465, timeout=1, context=Context())
+    assert asked["to"] == ("smtp.exemple.fr", 465) and issubclass(mail.Smtp, smtplib.SMTP_SSL)

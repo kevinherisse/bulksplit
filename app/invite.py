@@ -194,8 +194,9 @@ def cancel(secret: str | None) -> None:
         con.execute("DELETE FROM claims WHERE secret_hash=?", (auth.h(secret or ""),))
 
 
-def personal_link(uid: int, new: bool = False, cid: int = 0) -> str:
-    """Lien personnel, créé au besoin. `cid` : la campagne à ouvrir en arrivant. `new` le remplace : le précédent ne marche plus."""
+def personal_link(uid: int, new: bool = False, cid: int = 0, keep: str = "") -> str:
+    """Lien personnel, créé au besoin. `cid` : la campagne à ouvrir en arrivant. `new` le remplace : le précédent ne marche
+    plus, et les appareils déjà connectés sont déconnectés (téléphone perdu, lien partagé), sauf `keep`."""
     with db.write() as con:
         u = con.execute("SELECT is_admin, link_key FROM users WHERE id=? AND active=1", (uid,)).fetchone()
         if not u:
@@ -206,6 +207,8 @@ def personal_link(uid: int, new: bool = False, cid: int = 0) -> str:
         if new or not key:
             key = secrets.token_urlsafe(24)
             con.execute("UPDATE users SET key_hash=?, link_key=?, asked=1 WHERE id=?", (auth.h(key), key, uid))
+        if new:
+            con.execute("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", (uid, auth.h(keep)))
     return f"{config.BASE_URL}/acces/{key}" + (f"?c={cid}" if cid else "")
 
 
