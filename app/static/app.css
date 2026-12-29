@@ -89,14 +89,12 @@ input[type=color]{width:100%;padding:.25rem;cursor:pointer}
 .lines.people-list li>span:last-child:not(.acts):not(.badge){white-space:normal}
 nav.tabs{grid-template-columns:repeat(4,auto);justify-content:stretch}nav.tabs>a{padding-inline:.375rem}
 .textarea{width:100%;font-size:1rem;line-height:1.4}.vars{display:flex;flex-wrap:wrap;gap:.375rem}
-.apercu{background:color-mix(in srgb,var(--foreground) 9%,var(--card));border-radius:1.1rem 1.1rem 1.1rem .3rem;padding:.7rem .9rem;max-width:90%}.apercu p{margin:0;overflow-wrap:anywhere;line-height:1.4}
 .foot{max-width:34rem;margin:0 auto;padding:0 1rem 2rem;text-align:center;font-size:.875rem;color:var(--muted-foreground)}.foot a,.link{text-decoration:underline}
 main:has(#live){padding-bottom:2rem}.ask-mail{border:2px solid var(--primary)}
 .prose h2{font-size:1.0625rem;font-weight:650;margin:1.25rem 0 .25rem}.prose h2:first-child{margin-top:0}.prose p{margin:.25rem 0}.prose ul{margin:.25rem 0;padding-left:1.1rem;list-style:disc}.prose li{margin:.35rem 0}
 .ask-mail form>.btn{width:100%}
-.choice{align-items:flex-start}.choice .input{margin-top:.2rem;flex:none}.choice small{display:block;font-weight:400}.choice:has(:disabled){opacity:.5}
-.apercu p{white-space:pre-line}nav.tabs>a{font-size:.875rem;padding-inline:.25rem}
-.input[type=radio]{min-height:0;width:1.15rem;height:1.15rem}.choice{gap:.75rem}
+nav.tabs>a{font-size:.875rem;padding-inline:.25rem}
+.input[type=radio]{min-height:0;width:1.15rem;height:1.15rem}
 .row-product{border:1px solid var(--border);border-radius:.75rem;padding:.875rem;margin:0;display:grid;gap:.5rem;min-width:0}.row-product>.btn{justify-self:start}
 .import{padding-bottom:1.25rem;border-bottom:1px solid var(--border)}.import .select{width:100%;min-height:2.75rem;font-size:1rem}
 .add>h3{margin:.5rem 0 0;font-size:1.0625rem;font-weight:650}
@@ -105,3 +103,4 @@ nav.tabs{grid-template-columns:repeat(3,1fr)}
 .bigcode{font-size:2.5rem;line-height:1.2;letter-spacing:.2em;text-indent:.2em;text-align:center;font-variant-numeric:tabular-nums}.ask-back{border:2px solid var(--primary)}
 .top nav .btn:has(.bubble){position:relative}.bubble{position:absolute;top:-.375rem;right:-.375rem;min-width:1.125rem;padding:0 .25rem;border-radius:1rem;background:var(--primary);color:var(--primary-foreground);font-size:.6875rem;line-height:1.125rem;text-align:center}
 .picks{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:.5rem 1rem}.picks legend{margin-bottom:.5rem;font-size:.875rem;font-weight:500}.guide ol{list-style:decimal;padding-left:1.4rem}.guide ul{list-style:disc;padding-left:1.1rem}.guide li{margin:.6rem 0}.guide code{overflow-wrap:anywhere;font-size:.875em}
+form:has([name=is_admin]:not(:checked)) .admin-mail{display:none}

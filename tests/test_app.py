@@ -7,19 +7,16 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import audience, auth, channels, config, core, db, invite, iphone, jobs, look, mail, main, policy, privacy, sms, texts
+from app import audience, auth, config, core, db, invite, iphone, jobs, look, mail, main, policy, privacy
 
 
 @pytest.fixture
 def base(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "t.db"))
-    monkeypatch.setattr(config, "ADMIN_PHONE", "0600000000")
-    monkeypatch.setattr(config, "ADMIN_EMAIL", "")
-    monkeypatch.setattr(config, "SMS_MODE", "console")
-    monkeypatch.setattr(config, "OVH_SENDER", "")
+    monkeypatch.setattr(config, "ADMIN_EMAIL", "chef@exemple.fr")
     monkeypatch.setattr(config, "SITE_NAME", "")
     monkeypatch.setattr(config, "PAY_URL", "")
-    monkeypatch.setattr(config, "MAIL_MODE", "off")
+    monkeypatch.setattr(config, "MAIL_MODE", "console")
     db.init()
     for i in range(1, 31):
         main.save_user(f"Ami{i}", f"06000001{i:02d}")
@@ -30,6 +27,15 @@ def base(tmp_path, monkeypatch):
 def q(sql, *a):
     with db.read() as con:
         return con.execute(sql, a).fetchone()[0]
+
+
+def admin_session():
+    """Session de l'admin créé par ADMIN_EMAIL au démarrage."""
+    return auth.open_session(q("SELECT id FROM users WHERE is_admin=1"))
+
+
+def code_of(email="chef@exemple.fr"):
+    return re.search(r"\b\d{6}\b", auth.create_login(email)).group()
 
 
 def reuse(cid):
@@ -136,22 +142,21 @@ def test_phone_and_price():
             core.normalize_phone(bad)
 
 
-def code_of(phone):
-    return re.search(r"\b\d{6}\b", auth.create_login(phone)).group()
-
-
 def test_login_flow_and_admin_guard(base, monkeypatch):
     sent = []
-    monkeypatch.setattr(sms, "send", lambda p, m, reserve=0: sent.append((p, m)))
+    monkeypatch.setattr(mail, "send", lambda to, m: sent.append((to, m)))
+    main.save_user("Zoé", "0611223344")
     with TestClient(main.app) as web:
-        assert "Connexion" in web.get("/").text
-        a = web.post("/connexion", data={"phone": "0699999999"})
-        assert not sent and a.status_code == 200           # inconnu : aucun SMS
-        web.post("/connexion", data={"phone": "0600000101"})
+        assert "Je gère le site" in web.get("/").text
+        assert web.post("/connexion", data={"email": "0600000101"}).status_code == 400
+        a = web.post("/connexion", data={"email": "inconnu@exemple.fr"})
+        assert not sent and a.status_code == 200                              # inconnu : aucun e-mail
+        b = web.post("/connexion", data={"email": " Chef@Exemple.fr "})
+        assert a.text.replace("inconnu@", "chef@") == b.text                  # et rien ne le révèle
+        assert sent[0][0] == "chef@exemple.fr" and "/lien/" in sent[0][1] and "«\u00a0Test\u00a0»" in sent[0][1]
         code = re.search(r"\b\d{6}\b", sent[0][1]).group()
-        assert "http" not in sent[0][1]                    # numéro court : pas de lien
-        r = web.post("/connexion/code", data={"phone": "+33600000101", "code": code})
-        assert "Oranges" in r.text
+        assert "Gérer" in web.post("/connexion/code", data={"email": "Chef@exemple.fr", "code": code}).text
+        web.cookies.set(main.COOKIE, auth.open_session(1))                    # simple membre
         assert not any("Administration" in web.get(t).text for t in main.TABS.values())
         assert web.post("/ajuster", data={"product": 1, "delta": 1}).status_code == 200
         assert web.post("/ajuster", data={"product": 1, "delta": 5}).status_code == 409
@@ -160,42 +165,29 @@ def test_login_flow_and_admin_guard(base, monkeypatch):
         assert q("SELECT qty FROM orders") == 1
 
 
-def test_code_attempts_reuse_and_rate(base):
-    p = "+33600000101"
-    code = code_of(p)
-    assert auth.create_login(p) is None                    # trop tôt pour un second SMS
+def test_code_attempts_and_link(base):
+    main.save_user("Chef", "", True, "chef@exemple.fr")
+    main.save_user("Bis", "", True, "bis@exemple.fr")
+    p, code = "chef@exemple.fr", code_of()
+    assert auth.create_login(p) is None                    # trop tôt pour un second code
     wrong = "000000" if code != "000000" else "111111"
     for _ in range(5):
         assert auth.check_code(p, wrong) is None
     assert auth.check_code(p, code) is None                # bloqué après 5 essais
-    p = "+33600000102"
-    code = code_of(p)
+    p, code = "bis@exemple.fr", code_of("bis@exemple.fr")
     assert auth.check_code(p, code) and auth.check_code(p, code) is None
-
-
-def test_link_login_and_removed_user(base, monkeypatch):
-    monkeypatch.setattr(config, "OVH_SENDER", "Bulksplit")
-    msg = auth.create_login("+33600000103")
-    link = msg.rsplit("/", 1)[1]
+    with db.write() as con:
+        con.execute("DELETE FROM logins")
+    link = auth.create_login(p).rsplit("/", 1)[1]
     token = auth.check_link(link)
-    assert auth.user_for(token)["name"] == "Ami3" and auth.check_link(link) is None
+    assert auth.user_for(token)["name"] == "Bis" and auth.check_link(link) is None
     main.remove_user(auth.user_for(token)["id"], 999)
     assert auth.user_for(token) is None
 
 
-def test_sms_payload_and_daily_limit(base, monkeypatch):
-    assert sms.payload("+336", "x")["senderForResponse"] is True
-    monkeypatch.setattr(config, "OVH_SENDER", "Bulksplit")
-    assert sms.payload("+336", "x")["sender"] == "Bulksplit"
-    monkeypatch.setattr(config, "SMS_DAILY_LIMIT", 1)
-    assert sms.send("+336", "a") and not sms.send("+336", "b")
-
-
-def test_admin_pages_every_phase(base, monkeypatch):
-    sent = []
-    monkeypatch.setattr(sms, "send", lambda p, m, reserve=0: sent.append(m))
+def test_admin_pages_every_phase(base):
     with TestClient(main.app) as web:
-        web.cookies.set(main.COOKIE, auth.check_code("+33600000000", code_of("+33600000000")))
+        web.cookies.set(main.COOKIE, admin_session())
         web.post("/admin/produit", data={"cid": 1, "name": "Citrons", "size": 2, "price": "6,20"})
         take(1, 9)
         for frm in ("ouverte", "ajustement", "paiement"):
@@ -210,9 +202,8 @@ def test_admin_pages_every_phase(base, monkeypatch):
         assert "Nouvelle campagne" in r.text
         for tab in main.TABS.values():
             assert web.get(tab).status_code == 200
-        web.post("/admin/prevenir", data={"cid": 1})
-        assert len(sent) == 1
-        assert web.post("/admin/prevenir", data={"cid": 1}).status_code == 409
+        for gone in ("/admin/prevenir", "/admin/envoi", "/admin/sms", "/moi/email", "/moi/sms"):
+            assert web.post(gone).status_code == 404
         assert web.get("/sante").text == "ok"
 
 
@@ -267,13 +258,39 @@ def test_dates_drive_the_phases(base, monkeypatch):
 def test_edit_users(base):
     with pytest.raises(core.Refus, match="déjà"):
         main.save_user("Autre", "0600000101")
-    main.edit_user(1, "Alice", "0611111111", True, by=2)
+    main.save_user("Sans numéro")
+    main.save_user("Léa", "0611223344", email="lea@exemple.fr")
+    assert q("SELECT email FROM users WHERE name='Léa'") == ""                # l'e-mail, pour les admins seulement
+    token, link = auth.open_session(1), invite.personal_link(1)
+    main.edit_user(1, "Alice", "0611111111", False, by=2)
     assert q("SELECT phone FROM users WHERE id=1") == "+33611111111"
-    assert q("SELECT is_admin FROM users WHERE id=1") == 1
-    main.edit_user(1, "Alice", "0611111111", False, by=1)
-    assert q("SELECT is_admin FROM users WHERE id=1") == 1  # on garde ses propres droits
+    assert auth.user_for(token) and invite.personal_link(1) == link           # changer de numéro ne déconnecte pas
+    with pytest.raises(core.Refus, match="e-mail"):
+        main.edit_user(1, "Alice", "", True, by=2)
+    main.edit_user(1, "Alice", "", True, by=2, email="Alice@exemple.fr")
+    assert q("SELECT email FROM users WHERE id=1") == "alice@exemple.fr"
+    assert auth.user_for(token) is None and invite.owner(link.split("/")[-1]) is None   # devenue admin
+    main.edit_user(1, "Alice", "0611111111", False, by=1, email="alice@exemple.fr")
+    assert q("SELECT is_admin FROM users WHERE id=1") == 1                    # on garde ses propres droits
     with pytest.raises(core.Refus, match="déjà utilisé"):
-        main.edit_user(1, "Alice", "0600000102", True, by=2)
+        main.edit_user(1, "Alice", "0600000102", True, by=2, email="alice@exemple.fr")
+    token = auth.open_session(1)
+    main.edit_user(1, "Alice", "", False, by=2, email="alice@exemple.fr")
+    assert q("SELECT email FROM users WHERE id=1") == "" and auth.user_for(token) is None
+
+
+def test_background_tasks(base, monkeypatch):
+    core.edit_campaign(1, "T", {"adjust_start": "2027-01-05"})
+    take(1, 1)
+    monkeypatch.setattr(core, "today", lambda: "2027-01-04")
+    jobs.tick()
+    assert q("SELECT phase FROM campaigns") == "ouverte"
+    monkeypatch.setattr(core, "today", lambda: "2027-01-05")
+    done = []
+    monkeypatch.setattr(privacy, "purge", lambda: done.append(1))
+    jobs.tick()
+    jobs.tick()
+    assert q("SELECT phase FROM campaigns") == "ajustement" and done == [1]   # ménage une fois par jour
 
 
 def test_cheapest_crates():
@@ -314,7 +331,7 @@ def test_participants_do_not_see_each_other(base):
     take(1, 3)
     take(2, 2)
     with TestClient(main.app) as web:
-        web.cookies.set(main.COOKIE, auth.check_code("+33600000103", code_of("+33600000103")))
+        web.cookies.set(main.COOKIE, auth.open_session(3))
         for phase in ("ouverte", "ajustement"):
             for url in ("/", "/vue"):
                 html = web.get(url).text
@@ -323,26 +340,13 @@ def test_participants_do_not_see_each_other(base):
                 core.move_phase(1, "ouverte", 1)
 
 
-def test_site_name_follows_campaign(base, monkeypatch):
-    sent = []
-    monkeypatch.setattr(sms, "send", lambda p, m, reserve=0: sent.append(sms.plain(m)))
-    core.edit_campaign(1, "Fruits de fête", {})
-    with TestClient(main.app) as web:
-        html = web.get("/connexion").text
-        assert "<title>Commande «\u00a0Fruits de fête\u00a0»" in html and "bulksplit" not in html.replace(config.SOURCE_URL, "").lower()
-        web.post("/connexion", data={"phone": "0600000101"})
-    assert 'Commande "Fruits de fete"' in sent[0] and len(sent[0]) <= 160
-    assert set(sent[0]) <= sms.GSM
-
-
 def test_site_name_from_environment(base, monkeypatch):
     monkeypatch.setattr(config, "SITE_NAME", "Les fruits du quartier")
-    msg = auth.create_login("+33600000101")
-    assert "Les fruits du quartier" in msg
-    code = re.search(r"\b\d{6}\b", msg).group()
+    main.save_user("Chef", "", True, "chef@exemple.fr")
+    assert "Les fruits du quartier" in auth.create_login("chef@exemple.fr")
     with TestClient(main.app) as web:
         assert "<title>Les fruits du quartier</title>" in web.get("/connexion").text
-        web.cookies.set(main.COOKIE, auth.check_code("+33600000101", code))
+        web.cookies.set(main.COOKIE, auth.open_session(1))
         html = web.get("/").text
         assert "<title>Les fruits du quartier</title>" in html
         assert "<h1>Commande «\u00a0Test\u00a0»</h1>" in html
@@ -365,7 +369,7 @@ def test_photo_and_color(base):
     form = {"cid": 1, "pid": 1, "name": "Oranges", "size": "9", "price": "25", "emoji": "🍊", "color": "#123456"}
     with TestClient(main.app) as web:
         assert "Connexion" in web.get("/photo/1").text                    # réservé aux inscrits
-        web.cookies.set(main.COOKIE, auth.check_code("+33600000000", code_of("+33600000000")))
+        web.cookies.set(main.COOKIE, admin_session())
         assert "🍊" in web.post("/admin/produit", data=form).text
         assert "--fruit:#123456" in web.get("/").text
         assert web.get("/admin/apparence?nom=Avocats").json()["emoji"] == "🥑"
@@ -402,7 +406,7 @@ def test_crate_icon(base):
     take(1, 9)
     with TestClient(main.app) as web:
         assert web.get("/static/caisse.svg").status_code == 200
-        web.cookies.set(main.COOKIE, auth.check_code("+33600000000", code_of("+33600000000")))
+        web.cookies.set(main.COOKIE, admin_session())
         assert "/static/caisse.svg" in web.get("/").text
         web.post("/admin/caisse", data={"emoji": "🧺"})
         assert '<span class="box">🧺</span>' in web.get("/").text
@@ -421,7 +425,7 @@ def test_pay_button_and_announcement(base, monkeypatch):
     monkeypatch.setattr(config, "PAY_URL", "https://pay.example/kevin")
     take(1, 9)
     with TestClient(main.app) as web:
-        web.cookies.set(main.COOKIE, auth.check_code("+33600000101", code_of("+33600000101")))
+        web.cookies.set(main.COOKIE, auth.open_session(1))
         assert web.post("/paye", data={"cid": 1, "paid": 1}).status_code == 409   # trop tôt
         core.move_phase(1, "ouverte", 1)
         core.move_phase(1, "ajustement", 1)
@@ -483,7 +487,7 @@ def test_shipping(base):
 def test_todo_total_and_pickup(base):
     take(1, 8)
     with TestClient(main.app) as web:
-        web.cookies.set(main.COOKIE, auth.check_code("+33600000000", code_of("+33600000000")))
+        web.cookies.set(main.COOKIE, admin_session())
         uid = q("SELECT id FROM users WHERE is_admin=1")
         core.move_phase(1, "ouverte", 1)
         assert "Une caisse à compléter" in web.get("/").text and "totalbar" not in web.get("/").text
@@ -503,157 +507,11 @@ def test_todo_total_and_pickup(base):
         assert "0 personne" in web.post("/admin/retrait", data={"uid": 1, "pid": 1, "done": 0}).text
 
 
-def test_sms_texts(base, monkeypatch):
-    assert "Jusqu" not in texts.build("ouverte", "Ami1", date="")
-    assert "Jusqu'au 05/01/2027." in texts.build("ouverte", "Ami1", date="05/01/2027")
-    texts.save("paiement", "Coucou {prenom}, {montant} stp 🍊")
-    assert texts.build("paiement", "Zoé Durand", montant="42,80 €") == "Coucou Zoé, 42,80 euros stp"
-    for key, bad in (("code", "Salut"), ("code", "[{code}]"), ("ouverte", "{montant}"), ("ouverte", "{prenom"),
-                     ("ouverte", "Va sur {lien}"), ("ouverte", "https://x.fr"), ("ouverte", "a" * 500)):
-        with pytest.raises(core.Refus):
-            texts.save(key, bad)
-    texts.save("paiement", "")
-    assert texts.current("paiement") == texts.DEFAULTS["paiement"]
-    monkeypatch.setattr(config, "OVH_SENDER", "Fruits")
-    texts.save("ouverte", "C'est ouvert {lien}")
-    assert texts.build("ouverte", "Ami1") == "C'est ouvert " + config.BASE_URL
-    monkeypatch.setattr(config, "OVH_SENDER", "")
-    assert texts.build("ouverte", "Ami1") == "C'est ouvert"          # expéditeur retiré : pas de lien
-
-
-def test_sms_admin_page(base, monkeypatch):
-    sent = []
-    monkeypatch.setattr(sms, "send", lambda p, m, reserve=0: sent.append((p, m)))
-    with TestClient(main.app) as web:
-        web.cookies.set(main.COOKIE, auth.check_code("+33600000000", code_of("+33600000000")))
-        web.post("/admin/sms", data={"key": "ouverte", "text": "Hello {prenom} !"})
-        assert "Hello {prenom} !" in web.get("/admin/sms").text
-        web.post("/admin/sms", data={"key": "ouverte", "text": "Hello {prenom} !", "action": "test"})
-        assert sent[0][0] == "+33600000000" and sent[0][1].startswith("Hello ")
-        r = web.post("/admin/sms", data={"key": "code", "text": "sans rien"})
-        assert r.status_code == 409 and "sans rien" in r.text        # le brouillon n'est pas perdu
-        web.post("/admin/prevenir", data={"cid": 1})
-        assert "Hello Ami1 !" in [m for _, m in sent]
-
-
-def test_automatic_journey(base, monkeypatch):
-    sent, clock = [], {"t": 0.0}
-    monkeypatch.setattr(sms, "send", lambda p, m, reserve=0: sent.append((p[-3:], m)))
-    monkeypatch.setattr(core.time, "time", lambda: clock["t"])
-
-    def at(day, hour, minute=0):
-        clock["t"] = datetime(2027, 1, day, hour, minute, tzinfo=jobs.PARIS).timestamp()
-        sent.clear()
-        jobs.tick()
-        jobs.tick()                                        # jamais deux fois
-        return len(sent)
-
-    monkeypatch.setattr(core, "today", lambda: jobs.now().date().isoformat())
-    clock["t"] = datetime(2027, 1, 1, 12, tzinfo=jobs.PARIS).timestamp()
-    with db.write() as con:
-        con.execute("UPDATE campaigns SET phase_at=?", (clock["t"],))
-    core.edit_campaign(1, "T", {"order_start": "2027-01-03"})
-    assert at(2, 12) == 0 and at(3, 7) == 0 and at(3, 9, 1) == 30
-    take(1, 8)
-    core.move_phase(1, "ouverte", 1)
-    assert at(3, 9, 5) == 0 and at(3, 9, 12) == 30         # 10 min de marge
-    core.move_phase(1, "ajustement", -1)
-    core.move_phase(1, "ouverte", 1)
-    take(2, 1)
-    assert at(3, 10) == 0                                  # retour en arrière : pas de doublon
-    core.move_phase(1, "ajustement", 1)
-    assert at(3, 11) == 2 and "22,22 euros" in sent[0][1]
-    core.announce(2, 1, True)
-    assert at(3, 19) == 0 and at(4, 8) == 0
-    assert at(4, 9) == 1 and sent[0][0] == "101"           # J+1, sauf ceux qui ont annoncé
-    core.set_payment(1, 1, "cash")
-    assert jobs.receipt(1, 1) == []                        # désactivé par défaut
-    with db.write() as con:
-        con.execute("INSERT INTO sms_auto VALUES('recu', 1)")
-    assert len(jobs.receipt(1, 1)) == 1 and jobs.receipt(1, 1) == [] and jobs.receipt(1, 2) == []
-    core.set_payment(1, 2, "virement")
-    core.move_phase(1, "paiement", 1)
-    assert at(4, 21) == 0 and at(5, 9) == 2
-    core.edit_campaign(1, "T", {"order_start": "2027-01-03", "pickup": "2027-01-16"})
-    core.deliver(2, 1, True)
-    assert at(16, 12) == 0 and at(17, 8) == 0
-    assert at(17, 9) == 1 and sent[0][0] == "101"          # seulement qui n'a pas tout récupéré
-    assert at(18, 12) == 0
-
-
-def test_welcome_and_switch_off(base, monkeypatch):
-    sent = []
-    monkeypatch.setattr(sms, "send", lambda p, m, reserve=0: sent.append(m))
-    with TestClient(main.app) as web:
-        web.cookies.set(main.COOKIE, auth.check_code("+33600000000", code_of("+33600000000")))
-        web.post("/admin/utilisateur", data={"name": "Léa", "phone": "0611223344", "welcome": "1"})
-        assert len(sent) == 1 and "Léa" in sent[0]
-        web.post("/admin/utilisateur", data={"name": "Léa", "phone": "0611223344", "welcome": "1"})
-        web.post("/admin/utilisateur", data={"name": "Max", "phone": "0611223345"})
-        assert len(sent) == 1
-        web.post("/admin/sms", data={"key": "recu", "text": texts.current("recu")})    # case décochée
-        take(1, 9)
-        core.move_phase(1, "ouverte", 1)
-        core.move_phase(1, "ajustement", 1)
-        web.post("/admin/paiement", data={"cid": 1, "uid": 1, "method": "cash"})
-        assert len(sent) == 1
-        web.post("/admin/sms", data={"key": "recu", "text": texts.current("recu"), "auto": "1"})
-        web.post("/admin/paiement", data={"cid": 1, "uid": 1, "method": "cash"})
-        assert len(sent) == 2 and "25,00 euros" in sent[1]
-
-
-def test_notices_keep_room_for_codes(base, monkeypatch):
-    monkeypatch.setattr(config, "SMS_DAILY_LIMIT", 21)
-    assert sms.send("+336", "a", reserve=20) and not sms.send("+336", "a", reserve=20)
-    assert sms.send("+336", "code")
-
-
-def test_no_adjustment_sms_when_nothing_to_fill(base, monkeypatch):
-    monkeypatch.setattr(jobs, "DELAY", 0)
-    monkeypatch.setattr(jobs, "OPEN", 0)
-    monkeypatch.setattr(jobs, "CLOSE", 24)
-    take(1, 9)
-    core.move_phase(1, "ouverte", 1)
-    assert jobs.due_messages() == []
-    core.unlock(1)
-    core.change_qty(1, 1, -1)
-    assert len(jobs.due_messages()) == 30
-
-
-def test_email_choice(base, monkeypatch):
-    mails, texts_sent = [], []
-    monkeypatch.setattr(config, "MAIL_MODE", "console")
-    monkeypatch.setattr(mail, "send", lambda to, m: mails.append((to, m)))
-    monkeypatch.setattr(sms, "send", lambda p, m, reserve=0: texts_sent.append((p, m)))
-    with TestClient(main.app) as web:
-        web.cookies.set(main.COOKIE, auth.check_code("+33600000101", code_of("+33600000101")))
-        assert "te convient ?" in web.get("/").text
-        assert web.post("/moi/email", data={"email": "pas une adresse"}).status_code == 409
-        web.post("/moi/email", data={"email": "ami1@exemple.fr"})
-        assert q("SELECT channel FROM users WHERE id=1") == "sms"          # pas avant la vérification
-        assert web.post("/moi/email/code", data={"code": "x"}).status_code == 409
-        web.post("/moi/email/code", data={"code": re.search(r"\d{6}", mails[0][1]).group()})
-        assert q("SELECT email FROM users WHERE id=1") == "ami1@exemple.fr"
-        assert "te convient ?" not in web.get("/").text
-        messages = jobs.phase_messages(1)
-        assert [m for m in messages if "@" in m[0]][0][1].endswith(config.BASE_URL) and len(messages) == 31
-        with db.write() as con:
-            con.execute("DELETE FROM logins")
-        web.post("/connexion", data={"phone": "0600000101"})
-        assert mails[-1][0] == "ami1@exemple.fr" and "/lien/" in mails[-1][1] and not texts_sent
-        with db.write() as con:
-            con.execute("DELETE FROM logins")
-        web.post("/connexion", data={"phone": "0600000101", "by_sms": "1"})
-        assert texts_sent[0][0] == "+33600000101" and "/lien/" not in texts_sent[0][1]
-        web.post("/moi/sms")
-        assert q("SELECT email FROM users WHERE id=1") == ""
-
-
 def test_my_data_and_erasure(base):
     take(1, 9)
     with TestClient(main.app) as web:
         assert "CNIL" in web.get("/confidentialite").text
-        web.cookies.set(main.COOKIE, auth.check_code("+33600000101", code_of("+33600000101")))
+        web.cookies.set(main.COOKIE, auth.open_session(1))
         data = web.get("/moi/donnees").json()
         assert data["telephone"] == "+33600000101" and data["commandes"][0]["produits"][0]["quantite"] == 9
         assert web.post("/moi/effacer").status_code == 409                 # commande en cours
@@ -666,7 +524,7 @@ def test_my_data_and_erasure(base):
         web.post("/moi/effacer")
         assert auth.user_for(web.cookies.get(main.COOKIE)) is None
     with db.read() as con:
-        dump = " ".join(str(tuple(r)) for t in ("users", "sessions", "logins", "email_codes")
+        dump = " ".join(str(tuple(r)) for t in ("users", "sessions", "logins", "claims")
                         for r in con.execute(f"SELECT * FROM {t}"))
         assert "+33600000101" not in dump and "Ami1'" not in dump
         assert core.shares(con, 1)[0]["total"] == 2500                     # totaux intacts
@@ -690,61 +548,10 @@ def test_purge_old_campaigns(base):
     assert q("SELECT COUNT(*) FROM products") == 1 and q("SELECT COUNT(*) FROM payments") == 0
 
 
-def test_email_only(tmp_path, monkeypatch):
-    mails = []
-    for k, v in {"DB_PATH": str(tmp_path / "e.db"), "ADMIN_PHONE": "", "ADMIN_EMAIL": "kevin@exemple.fr",
-                 "ADMIN_NAME": "Kévin", "MAIL_MODE": "console", "SMS_MODE": "console", "OVH_SENDER": ""}.items():
-        monkeypatch.setattr(config, k, v)
-    monkeypatch.setattr(mail, "send", lambda to, m: mails.append((to, m)))
-    monkeypatch.setattr(sms, "send", lambda *a, **k: pytest.fail("aucun SMS attendu"))
-    with TestClient(main.app) as web:
-        assert channels.mode() == "email" and "Adresse e-mail" in web.get("/connexion").text
-        assert web.post("/connexion", data={"phone": "0612345678"}).status_code == 400
-        web.post("/connexion", data={"phone": "Kevin@Exemple.fr"})
-        code = re.search(r"\d{6}", mails[0][1]).group()
-        assert "Rien en cours" in web.post("/connexion/code", data={"phone": "kevin@exemple.fr", "code": code}).text
-        assert web.post("/admin/utilisateur", data={"name": "Léa"}).status_code == 409
-        web.post("/admin/utilisateur", data={"name": "Léa", "email": "lea@exemple.fr", "welcome": "1"})
-        assert mails[-1][0] == "lea@exemple.fr" and config.BASE_URL in mails[-1][1]
-        web.post("/admin/utilisateur", data={"uid": 2, "name": "Léa B", "email": "lea@exemple.fr"})
-        web.post("/admin/sms", data={"key": "ouverte", "text": "Ouvert ! {lien}", "auto": "1"})
-        assert "au moins un produit" in web.post("/admin/commande", data={"name": "Janvier"}).text
-        assert web.post("/admin/commande", data={"name": "Janvier", "row": "0", "p0_name": "Kiwis", "p0_unit": "kg",
-                                                 "p0_size": "5", "p0_price": "12"}).status_code == 200
-        web.post("/admin/prevenir", data={"cid": 1})
-        assert {m[0] for m in mails[-2:]} == {"kevin@exemple.fr", "lea@exemple.fr"}
-        for url in ("/", "/moi", "/confidentialite", *main.TABS.values()):
-            html = web.get(url).text
-            assert "None" not in html and "+33" not in html
-        assert web.post("/moi/sms").status_code == 409
-
-
-def test_switching_channels_never_locks_out(base, monkeypatch):
-    with pytest.raises(core.Refus, match="configuré"):
-        channels.set_mode("email")
-    monkeypatch.setattr(config, "MAIL_MODE", "console")
-    assert channels.mode() == "both"
-    with pytest.raises(core.Refus, match="Ami1"):
-        channels.set_mode("email")
-    with db.write() as con:
-        con.execute("UPDATE users SET email='u'||id||'@exemple.fr'")
-    channels.set_mode("email")
-    with db.read() as con:
-        u = con.execute("SELECT * FROM users WHERE id=1").fetchone()
-    assert channels.contact(u) == "u1@exemple.fr"
-    channels.set_mode("both")
-    assert channels.contact(u) == "+33600000101"                           # n'a pas choisi l'e-mail
-    channels.set_mode("sms")
-    with pytest.raises(core.Refus):
-        privacy.ask_email(1, "x@exemple.fr")
-    main.edit_user(1, "Ami1", "0600000101", False, by=2)
-    assert q("SELECT email FROM users WHERE id=1") == "u1@exemple.fr"       # champ masqué conservé
-
-
 def test_policy_is_editable_and_applied(base):
     with TestClient(main.app) as web:
         assert web.get("/admin/donnees").url.path == "/connexion"
-        web.cookies.set(main.COOKIE, auth.check_code("+33600000000", code_of("+33600000000")))
+        web.cookies.set(main.COOKIE, admin_session())
         web.post("/admin/donnees", data={"contact": "rgpd@exemple.fr", "months": 6, "days": 30})
         html = web.get("/confidentialite").text
         assert "rgpd@exemple.fr" in html and "6 mois" in html and "30 jours" in html and "{" not in html
@@ -777,8 +584,7 @@ def test_source_link_on_public_page(base):
 
 
 def fresh(tmp_path, monkeypatch, mail_mode):
-    for k, v in {"DB_PATH": str(tmp_path / "s.db"), "ADMIN_PHONE": "", "ADMIN_EMAIL": "", "MAIL_MODE": mail_mode,
-                 "SMS_MODE": "console", "OVH_SENDER": ""}.items():
+    for k, v in {"DB_PATH": str(tmp_path / "s.db"), "ADMIN_EMAIL": "", "MAIL_MODE": mail_mode}.items():
         monkeypatch.setattr(config, k, v)
 
 
@@ -803,23 +609,12 @@ def test_first_start_creates_admin(tmp_path, monkeypatch, caplog):
         r = web.post("/installation", data={"name": "Eve", "email": "eve@exemple.fr", "cle": key})
         assert q("SELECT COUNT(*) FROM users") == 1                        # lien à usage unique
         web.post("/deconnexion")
-        web.post("/connexion", data={"phone": "kevin@exemple.fr"})
+        web.post("/connexion", data={"email": "kevin@exemple.fr"})
         code = re.search(r"\d{6}", mails[0][1]).group()
-        assert "Rien en cours" in web.post("/connexion/code", data={"phone": "kevin@exemple.fr", "code": code}).text
+        assert "Rien en cours" in web.post("/connexion/code", data={"email": "kevin@exemple.fr", "code": code}).text
     caplog.clear()
     with TestClient(main.app):
         assert "/installation" not in caplog.text
-
-
-def test_first_start_without_mail_needs_phone(tmp_path, monkeypatch, caplog):
-    fresh(tmp_path, monkeypatch, "off")
-    with TestClient(main.app) as web:
-        key = re.search(r"/installation\?cle=(\S+)", caplog.text).group(1)
-        me = {"name": "Kévin", "email": "kevin@exemple.fr", "cle": key}
-        assert "téléphone" in web.get(f"/installation?cle={key}").text
-        assert web.post("/installation", data=me).status_code == 400
-        assert "Rien en cours" in web.post("/installation", data={**me, "phone": "0612345678"}).text
-        assert q("SELECT phone FROM users") == "+33612345678"
 
 
 def test_admin_from_environment_skips_setup(base, caplog):
@@ -833,7 +628,7 @@ def test_new_campaign_with_products(base):
     Image.new("RGB", (400, 400), "red").save(raw, "PNG")
     core.edit_product(1, "Oranges", "kg", {9: 2500}, "🍊", "#123456", look.shrink(raw.getvalue()))
     with TestClient(main.app) as web:
-        web.cookies.set(main.COOKIE, auth.check_code("+33600000000", code_of("+33600000000")))
+        web.cookies.set(main.COOKIE, admin_session())
         assert "Nouvelle campagne" not in web.get("/admin").text and "Oranges" in web.get("/admin").text
         with db.write() as con:
             con.execute("UPDATE campaigns SET phase='commandee'")
@@ -863,7 +658,7 @@ def test_new_campaign_with_products(base):
 def test_join_with_only_a_first_name(base, monkeypatch):
     invite._recent.clear()
     with TestClient(main.app) as boss, TestClient(main.app) as web, TestClient(main.app) as other:
-        boss.cookies.set(main.COOKIE, auth.check_code("+33600000000", code_of("+33600000000")))
+        boss.cookies.set(main.COOKIE, admin_session())
         assert web.get("/rejoindre/").status_code == 404 and web.get("/rejoindre/x").status_code == 404
         assert "Inviter le groupe avec un lien" in boss.get("/admin").text
         boss.post("/admin/invitation", data={"action": "new"})
@@ -878,7 +673,7 @@ def test_join_with_only_a_first_name(base, monkeypatch):
         assert "Oranges" in web.get(path).text                                # déjà connecté : pas de doublon
         for name in ("Zoé", " zoe ", "ZOÉ"):                                  # pas d'usurpation
             assert "Il y a déjà" in other.post(path, data={"name": name}).text
-        assert "sans contact" in boss.get("/admin/utilisateurs").text
+        assert "pas de numéro" in boss.get("/admin/utilisateurs").text
         assert "tu ne pourras pas revenir" in web.get("/").text               # avant de quitter sans lien
         # Lien personnel : montré une fois, réutilisable, remplaçable.
         first = re.search(r"/acces/[\w-]{20,}", web.post("/moi/lien").text).group()
@@ -894,7 +689,7 @@ def test_join_with_only_a_first_name(base, monkeypatch):
         assert boss.post("/admin/utilisateur", data={"uid": uid, "name": "Zoé B"}).status_code == 200
         assert q("SELECT name FROM users WHERE id=?", uid) == "Zoé B"
         assert boss.post("/admin/utilisateur", data={"uid": uid, "name": "Zoé B", "is_admin": "1"}).status_code == 409
-        boss.post("/admin/utilisateur", data={"uid": uid, "name": "Zoé B", "is_admin": "1", "phone": "0612121212"})
+        boss.post("/admin/utilisateur", data={"uid": uid, "name": "Zoé B", "is_admin": "1", "email": "zoe@exemple.fr"})
         assert other.post(again).status_code == 404 and "Connexion" in web.get("/").text
         boss.post("/admin/invitation", data={"action": "new"})
         assert other.get(path).status_code == 404                             # ancien lien coupé
@@ -913,7 +708,7 @@ def test_join_limits(base, monkeypatch):
         invite.join(t, "Chloé")
     invite._recent.clear()
     with pytest.raises(core.Refus, match="admin"):
-        main.save_user("Chef", "0611111111", True)
+        main.save_user("Chef", "0611111111", True, "c@exemple.fr")
         invite.personal_link(q("SELECT id FROM users WHERE name='Chef'"))
     link = invite.personal_link(a)
     privacy.erase(a)
@@ -932,7 +727,7 @@ def test_its_me(base, monkeypatch):
     with db.write() as con:                                   # même commande bouclée, on peut revenir
         con.execute("UPDATE campaigns SET phase='paiement'")
     with TestClient(main.app) as boss, TestClient(main.app) as web, TestClient(main.app) as thief:
-        boss.cookies.set(main.COOKIE, auth.check_code("+33600000000", code_of("+33600000000")))
+        boss.cookies.set(main.COOKIE, admin_session())
         assert "C'est moi" in web.post(path, data={"name": "zoe"}).text
         assert "Envoie ce code" in web.post(path + "/moi", data={"name": "Zoé"}).text
         web.post(path + "/moi", data={"name": "Zoé"})
@@ -967,7 +762,7 @@ def test_its_me_limits(base, monkeypatch):
     invite.renew()
     t = invite.token()
     uid = invite.join(t, "Zoé")
-    main.save_user("Chef", "0611111111", True)
+    main.save_user("Chef", "0611111111", True, "c@exemple.fr")
     with pytest.raises(core.Refus) as e:                      # jamais pour un admin
         invite.join(t, "Chef")
     assert not isinstance(e.value, invite.Taken)
@@ -1014,7 +809,8 @@ def test_audience(base):
         assert core.board(con, 6)["c"] is None and core.board(con, 5)["c"] and core.board(con, lea)["c"]
     with pytest.raises(core.Refus, match="campagne en cours"):
         audience.drop(fam)
-    assert len(jobs.phase_messages(1)) == 5
+    with db.read() as con:
+        assert len(core.members(con, core.current(con))) == 5
     invite.renew()
     new = invite.join(invite.token(), "Zoé")                                  # le lien fait entrer dans l'audience
     core.change_qty(new, 1, 1)
@@ -1040,6 +836,9 @@ def test_iphone_shortcut(base, monkeypatch):
     with TestClient(main.app) as boss, TestClient(main.app) as phone:
         boss.cookies.set(main.COOKIE, auth.open_session(q("SELECT id FROM users WHERE is_admin=1")))
         assert phone.post("/api/sms", json={}).status_code == 401              # pas encore de clé
+        assert "Configurer" in boss.get("/admin").text
+        main.edit_user(q("SELECT id FROM users WHERE is_admin=1"), "Chef", "0600000000", True, 1, "chef@exemple.fr")
+        boss.cookies.set(main.COOKIE, admin_session())
         page = boss.post("/admin/iphone/cle", data={"action": "new"}).text
         bearer = re.search(r"Bearer [\w-]{40,}", page).group()
         assert bearer not in boss.get("/admin/iphone").text and q("SELECT COUNT(*) FROM settings WHERE value=?", bearer[7:]) == 0
@@ -1102,70 +901,6 @@ def test_iphone_shortcut(base, monkeypatch):
         assert phone.post("/api/sms", json={}, headers={"Authorization": bearer}).status_code == 401
 
 
-def test_add_own_number_before_the_key(base, monkeypatch):
-    """Sans clé, en mode e-mail : le champ est là, et le numéro est gardé."""
-    monkeypatch.setattr(config, "MAIL_MODE", "console")
-    with db.write() as con:
-        con.execute("UPDATE users SET phone=NULL, email='u'||id||'@exemple.fr'")
-        con.execute("UPDATE users SET is_admin=1, name='Kévin' WHERE id=1")
-    channels.set_mode("email")
-    audience.save(0, "Famille", [], "Léa 0611223344")
-    lea = q("SELECT id FROM users WHERE name='Léa'")
-    with TestClient(main.app) as web:
-        web.cookies.set(main.COOKIE, auth.open_session(1))
-        assert 'id="up1"' in web.get("/admin/utilisateurs").text
-        r = web.post("/admin/utilisateur", data={"uid": 1, "name": "Kévin", "phone": "06 11 22 33 55",
-                                                 "email": "u1@exemple.fr", "is_admin": "1"})
-        assert r.status_code == 200 and "+33611223355" in r.text
-        audience.save(1, "Famille", [lea], "Kévin 0611223355")                # même numéro : reconnu
-        assert q("SELECT COUNT(*) FROM audience_members") == 2
-        assert web.post("/admin/utilisateur", data={"uid": lea, "name": "Léa B", "phone": "0611223344"}).status_code == 200
-
-
-def test_iphone_numbers_without_email(base, monkeypatch):
-    monkeypatch.setattr(config, "MAIL_MODE", "console")
-    boss = q("SELECT id FROM users WHERE is_admin=1") if q("SELECT COUNT(*) FROM users WHERE is_admin=1") else 1
-    with db.write() as con:
-        con.execute("UPDATE users SET is_admin=1, email='chef@exemple.fr' WHERE id=?", (boss,))
-    with pytest.raises(core.Refus):
-        channels.set_mode("email")
-    iphone.new_key(boss)
-    channels.set_mode("email")                                                # un numéro suffit
-    main.save_user("Léa", "0611223344")
-    with pytest.raises(core.Refus):
-        main.save_user("Chef 2", "0611223355", True)                          # un admin se connecte par code
-    lea = q("SELECT id FROM users WHERE name='Léa'")
-    main.edit_user(lea, "Léa", "0611223344", False, boss, "lea@exemple.fr")
-    assert dict(jobs.phase_messages(1)).keys() == {""}                        # pas d'e-mail en double
-    token = auth.open_session(lea)
-    main.edit_user(lea, "Léa", "0611223399", False, boss, "lea@exemple.fr")
-    assert auth.user_for(token) is None                                       # numéro changé : déconnexion
-    invite._recent.clear()
-    invite.renew()
-    zoe = invite.join(invite.token(), "Zoé")
-    token = auth.open_session(zoe)
-    main.edit_user(zoe, "Zoé", "0611223366", False, boss)
-    assert auth.user_for(token)                                               # premier numéro : reste connecté
-
-
-def test_silent_members(base, monkeypatch):
-    invite._recent.clear()
-    invite.renew()
-    uid = invite.join(invite.token(), "Zoé")
-    monkeypatch.setattr(config, "MAIL_MODE", "console")
-    with db.write() as con:
-        con.execute("UPDATE users SET email='u'||id||'@exemple.fr' WHERE phone IS NOT NULL")
-    channels.set_mode("email")                                                # ne bloque pas
-    assert privacy.export(uid)["messages_par"] is None
-    monkeypatch.setattr(mail, "send", lambda *a: None)
-    with TestClient(main.app) as web:
-        web.cookies.set(main.COOKIE, auth.open_session(uid))
-        for url in ("/", "/moi", "/confidentialite"):
-            assert web.get(url).status_code == 200 and "None" not in web.get(url).text
-        web.cookies.set(main.COOKIE, auth.open_session(q("SELECT id FROM users WHERE is_admin=1")))
-        assert "Partage aussi" in web.post("/admin/prevenir", data={"cid": 1}).text
-
-
 def test_returning_member_stays_connected(base):
     token = auth.open_session(1)
     assert not auth.renew(token)                                              # toute récente
@@ -1188,3 +923,22 @@ def test_old_database_gets_new_column(tmp_path, monkeypatch):
     db.init()
     db.init()
     assert q("SELECT key_hash FROM users") == ""
+
+
+def test_upgrade_drops_ovh_leftovers(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "old.db"))
+    con = db.connect()
+    con.executescript(db.SCHEMA + """
+        ALTER TABLE users ADD COLUMN channel TEXT NOT NULL DEFAULT 'sms' CHECK(channel IN ('sms','email'));
+        CREATE TABLE email_codes(user_id INTEGER); CREATE TABLE sms_log(id INTEGER);
+        INSERT INTO settings VALUES('channels','email'),('phone_key','x');
+        INSERT INTO users(name,phone,email,is_admin) VALUES('Chef','+33611111111','chef@exemple.fr',1),
+                                                           ('Léa','+33611111112','lea@exemple.fr',0);""")
+    con.close()
+    db.init()
+    db.init()
+    with db.read() as con:
+        assert [tuple(r) for r in con.execute("SELECT phone, email FROM users ORDER BY id")] == [
+            ("+33611111111", "chef@exemple.fr"), ("+33611111112", "")]
+        assert [r["key"] for r in con.execute("SELECT key FROM settings")] == ["phone_key"]   # le raccourci continue
+        assert not con.execute("SELECT 1 FROM sqlite_master WHERE name IN ('email_codes','sms_log')").fetchone()

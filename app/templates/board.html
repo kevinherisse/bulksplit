@@ -1,6 +1,4 @@
 {% extends "base.html" %}
-{% block main %}{% if user.key_hash == '' and not user.asked and not user.phone and not user.email %}<article class="card ask-mail"><header><h2>Bienvenue {{ user.name }} !</h2><p>Tu restes connecté sur cet appareil. Pour revenir depuis un autre, crée ton lien personnel.</p></header>
+{% block main %}{% if not user.key_hash and not user.asked and not user.is_admin %}<article class="card ask-mail"><header><h2>Bienvenue {{ user.name }} !</h2><p>Tu restes connecté sur cet appareil. Pour revenir depuis un autre, crée ton lien personnel.</p></header>
 <section class="acts"><form method="post" action="/moi/lien"><button class="btn">Créer mon lien</button></form><form method="post" action="/moi/lien"><button class="btn" data-variant="ghost" name="later" value="1">Plus tard</button></form></section></article>{% endif %}
-{% if mode == 'both' and not user.asked and user.phone and user.channel != 'email' %}<article class="card ask-mail"><header><h2>L'e-mail te convient ?</h2><p>Choisir l'e-mail permet de réduire les coûts d'envoi. Mais le SMS reste possible.</p></header>
-<section class="stack">{% include "_email_form.html" %}<form method="post" action="/moi/sms"><button class="btn" data-variant="outline">Non, garder les SMS</button></form></section></article>{% endif %}
 <div id="live">{% include "_live.html" %}</div>{% endblock %}

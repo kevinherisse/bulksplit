@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import audience, auth, channels, config, core, db, invite, iphone, jobs, look, mail, policy, privacy, setup, sms, texts
+from . import audience, auth, config, core, db, invite, iphone, jobs, look, mail, policy, privacy, setup
 from .core import Refus
 
 HERE = Path(__file__).parent
@@ -21,16 +21,14 @@ ASK = "bulksplit_retour"      # appareil qui attend la réponse à « C'est moi 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     db.init()
-    phone = core.normalize_phone(config.ADMIN_PHONE) if config.ADMIN_PHONE else None
-    if phone or config.ADMIN_EMAIL:
+    if config.ADMIN_EMAIL:
         with db.write() as con:
-            u = con.execute(f"SELECT id FROM users WHERE {auth.WHO}", (phone, config.ADMIN_EMAIL)).fetchone()
+            u = con.execute("SELECT id FROM users WHERE email=?", (config.ADMIN_EMAIL,)).fetchone()
             if u:
-                con.execute("UPDATE users SET is_admin=1, active=1, email=CASE WHEN email='' THEN ? ELSE email END"
-                            " WHERE id=?", (config.ADMIN_EMAIL, u["id"]))
+                con.execute("UPDATE users SET is_admin=1, active=1 WHERE id=?", (u["id"],))
             else:
-                con.execute("INSERT INTO users(name,phone,email,is_admin) VALUES(?,?,?,1)",
-                            (config.ADMIN_NAME, phone, config.ADMIN_EMAIL))
+                con.execute("INSERT INTO users(name,email,is_admin) VALUES(?,?,1)",
+                            (config.ADMIN_NAME, config.ADMIN_EMAIL))
     setup.announce()
 
     async def every_minute():
@@ -62,7 +60,7 @@ tpl.env.filters |= {"euros": euros, "jour": jour,
                     "iban": lambda s: " ".join(re.findall(".{1,4}", s.replace(" ", "")))}
 tpl.env.globals |= {"PHASES": core.PHASES, "LABELS": core.LABELS, "WINDOWS": core.WINDOWS,
                     "window": core.window, "pay_link": core.pay_link, "closed_reason": core.closed_reason, "config": config,
-                    "waiting": invite.waiting, "by_phone": channels.by_phone}
+                    "waiting": invite.waiting}
 
 
 class NeedLogin(Exception):
@@ -105,7 +103,7 @@ def admin(user=Depends(me)):
 
 def page(request, name, status=200, **ctx):
     return tpl.TemplateResponse(request, name, {"site_name": core.site_name(), "order_name": core.order_name(),
-                                            "crate": core.crate_icon(), "mode": channels.mode(), **ctx}, status_code=status)
+                                            "crate": core.crate_icon(), **ctx}, status_code=status)
 
 
 def signed_in(token: str):
@@ -121,7 +119,7 @@ def keep_cookie(r, token: str):
 # --- Connexion ---------------------------------------------------------------
 
 def setup_page(request, key="", status=200, **ctx):
-    return page(request, "installation.html", status, key=key, by_mail=mail.enabled(), **ctx)
+    return page(request, "installation.html", status, key=key, **ctx)
 
 
 @app.get("/installation", response_class=HTMLResponse)
@@ -134,16 +132,15 @@ def setup_form(request: Request, cle: str = ""):
 
 
 @app.post("/installation", response_class=HTMLResponse)
-def setup_create(request: Request, cle: str = Form(""), name: str = Form(""), email: str = Form(""),
-                 phone: str = Form("")):
+def setup_create(request: Request, cle: str = Form(""), name: str = Form(""), email: str = Form("")):
     if not setup.needed():
         return RedirectResponse("/connexion", 303)
     if not setup.valid(cle):
         return setup_page(request, status=403, error="Ce lien n'est plus valable : il change à chaque démarrage.")
     try:
-        uid = setup.create_admin(cle, name, email, phone)
+        uid = setup.create_admin(cle, name, email)
     except Refus as e:
-        return setup_page(request, cle, 400, error=str(e), first_name=name, email=email, phone=phone)
+        return setup_page(request, cle, 400, error=str(e), first_name=name, email=email)
     return signed_in(auth.open_session(uid))
 
 
@@ -151,37 +148,26 @@ def setup_create(request: Request, cle: str = Form(""), name: str = Form(""), em
 def login_page(request: Request):
     if setup.needed():
         return setup_page(request)
-    return page(request, "login.html", step="phone")
+    return page(request, "login.html", step="email")
 
 
 @app.post("/connexion", response_class=HTMLResponse)
-def login_phone(request: Request, tasks: BackgroundTasks, phone: str = Form(...), by_sms: str = Form("")):
-    mode = channels.mode()
+def login_email(request: Request, tasks: BackgroundTasks, email: str = Form(...)):
     try:
-        if "@" in phone and mode != "sms":
-            who = mail.valid(phone)
-        elif mode == "email":
-            raise Refus("Entre ton adresse e-mail.")
-        else:
-            who = core.normalize_phone(phone)
+        to = mail.valid(email)
     except Refus as e:
-        return page(request, "login.html", 400, step="phone", error=str(e), phone=phone)
-    with db.read() as con:
-        u = con.execute(f"SELECT * FROM users WHERE {auth.WHO} AND active=1", (who, who)).fetchone()
-    if u:
-        to = who if "@" in who or by_sms else channels.contact(u)
-        if to and (msg := auth.create_login(who, "@" in to)):
-            tasks.add_task(mail.send if "@" in to else sms.send, to, msg)
+        return page(request, "login.html", 400, step="email", error=str(e), email=email)
+    if msg := auth.create_login(to):
+        tasks.add_task(mail.send, to, msg)
     # Même réponse pour un inconnu : on ne révèle pas qui est inscrit.
-    return page(request, "login.html", step="code", phone=who, by_sms=by_sms)
+    return page(request, "login.html", step="code", email=to)
 
 
 @app.post("/connexion/code", response_class=HTMLResponse)
-def login_code(request: Request, phone: str = Form(...), code: str = Form(...)):
-    if token := auth.check_code(phone, code):
+def login_code(request: Request, email: str = Form(...), code: str = Form(...)):
+    if token := auth.check_code(email.strip().lower(), code):
         return signed_in(token)
-    return page(request, "login.html", 400, step="code", phone=phone,
-                error="Code incorrect ou expiré.")
+    return page(request, "login.html", 400, step="code", email=email, error="Code incorrect ou expiré.")
 
 
 @app.get("/lien/{link}", response_class=HTMLResponse)
@@ -194,7 +180,7 @@ def link_page(request: Request, link: str):
 def link_use(request: Request, link: str):
     if token := auth.check_link(link):
         return signed_in(token)
-    return page(request, "login.html", 400, step="phone", error="Ce lien a expiré. Redemande un code.")
+    return page(request, "login.html", 400, step="email", error="Ce lien a expiré. Redemande un code.")
 
 
 # --- Accès par lien, sans e-mail ni numéro ------------------------------------
@@ -298,8 +284,7 @@ def privacy_page(request: Request):
 
 
 def render_me(request, user, error="", status=200, link=""):
-    return page(request, "moi.html", status, user=user, error=error, tab="moi", link=link,
-                pending=privacy.pending_email(user["id"]))
+    return page(request, "moi.html", status, user=user, error=error, tab="moi", link=link)
 
 
 @app.get("/moi", response_class=HTMLResponse)
@@ -317,34 +302,6 @@ def my_link(request: Request, later: str = Form(""), new: str = Form(""), user=D
         return render_me(request, user, link=invite.personal_link(user["id"], bool(new)))
     except Refus as e:
         return render_me(request, user, str(e), 409)
-
-
-@app.post("/moi/sms")
-def my_sms(request: Request, user=Depends(me)):
-    try:
-        privacy.keep_sms(user["id"])
-    except Refus as e:
-        return render_me(request, user, str(e), 409)
-    return RedirectResponse("/", 303)
-
-
-@app.post("/moi/email")
-def my_email(request: Request, tasks: BackgroundTasks, email: str = Form(""), user=Depends(me)):
-    try:
-        to, text = privacy.ask_email(user["id"], email)
-    except Refus as e:
-        return render_me(request, user, str(e), 409)
-    tasks.add_task(mail.send, to, text)
-    return RedirectResponse("/moi", 303, background=tasks)
-
-
-@app.post("/moi/email/code")
-def my_email_code(request: Request, code: str = Form(""), user=Depends(me)):
-    try:
-        privacy.confirm_email(user["id"], code)
-    except Refus as e:
-        return render_me(request, user, str(e), 409)
-    return RedirectResponse("/moi", 303)
 
 
 @app.get("/moi/donnees")
@@ -452,7 +409,7 @@ def photo_file(pid: int, user=Depends(me)):
 # --- Administration ----------------------------------------------------------
 
 TABS = {"campagne": "/admin", "utilisateurs": "/admin/utilisateurs",
-        "sms": "/admin/sms"}
+        "sms": "/admin/iphone"}
 
 
 def render_admin(request, user, tab="campagne", error="", done="", status=200, **extra):
@@ -461,19 +418,14 @@ def render_admin(request, user, tab="campagne", error="", done="", status=200, *
         data = core.board(con, user["id"])
         users = con.execute("SELECT * FROM users WHERE active=1 ORDER BY name").fetchall()
         c = data["c"]
-        extra["notified"] = bool(c and con.execute(
-            "SELECT 1 FROM notices WHERE campaign_id=? AND key=?", (c["id"], c["phase"])).fetchone())
-        extra["auto_soon"] = jobs.auto_notice(con, c)
-        extra["welcome"] = jobs.is_auto(con, "bienvenue")
-        extra["silent"] = [u["name"] for u in (core.members(con, c) if c else users)
-                           if not channels.contact(u) and not (u["phone"] and channels.by_phone())]
         extra["audiences"] = audience.all_of(con)
         if tab == "campagne" and (not c or c["phase"] == "commandee"):
             extra["sources"] = core.sources(con)
             extra.setdefault("draft", {"rows": [BLANK]})
         else:
             extra.pop("draft", None)
-    if tab == "campagne" and channels.by_phone():
+    if tab == "campagne":
+        extra["ready"] = bool(iphone.owner(check=False))
         extra["phone"] = iphone.status(user["id"])
     extra.update(invite_url=invite.url(), share=invite.share_text(c))
     return page(request, f"admin_{tab}.html", status, user=user, users=users, tab=tab, TABS=TABS,
@@ -643,13 +595,9 @@ def a_product_action(request: Request, pid: int, action: str, user=Depends(admin
 
 
 @app.post("/admin/paiement")
-def a_payment(request: Request, tasks: BackgroundTasks, cid: int = Form(...), uid: int = Form(...),
-              method: str = Form(""), user=Depends(admin)):
-    r = act(request, user, "campagne", core.set_payment, cid, uid, method)
-    if r.status_code == 303 and method:
-        tasks.add_task(jobs.deliver, jobs.receipt(cid, uid))
-        r.background = tasks
-    return r
+def a_payment(request: Request, cid: int = Form(...), uid: int = Form(...), method: str = Form(""),
+              user=Depends(admin)):
+    return act(request, user, "campagne", core.set_payment, cid, uid, method)
 
 
 def render_privacy(request, user, draft=None, **kw):
@@ -682,23 +630,14 @@ def a_privacy_text(request: Request, text: str = Form(""), action: str = Form(""
     return RedirectResponse("/admin/donnees", 303)
 
 
-def user_fields(con, uid: int, name: str, phone: str, email: str, by_link: bool = False,
-                is_admin: bool = False, phone_ok: bool = False) -> tuple:
-    """Vérifie les coordonnées selon les moyens d'envoi autorisés."""
+def user_fields(con, uid: int, name: str, phone: str, email: str, is_admin: bool) -> tuple:
+    """Prénom, numéro facultatif, et e-mail pour les admins seulement : c'est là qu'arrive leur code."""
     if not name.strip():
         raise Refus("Il faut un prénom.")
     phone = core.normalize_phone(phone) if phone.strip() else None
-    email = mail.valid(email) if email.strip() else ""
-    mode = channels.mode()
-    if by_link and not phone and not email:
-        return name.strip()[:40], None, ""             # entre avec un lien, sans contact
-    if mode == "sms" and not phone:
-        raise Refus("Il faut un numéro de téléphone.")
-    if mode == "email" and not email and (
-            is_admin or not phone or not (channels.by_phone() or phone_ok)):
-        raise Refus("Il faut une adresse e-mail.")
-    if not phone and not email:
-        raise Refus("Il faut un numéro ou une adresse e-mail.")
+    if is_admin and not email.strip():
+        raise Refus("Il faut une adresse e-mail pour gérer le site : le code de connexion y arrive.")
+    email = mail.valid(email) if is_admin else ""
     if phone and con.execute("SELECT 1 FROM users WHERE phone=? AND id<>?", (phone, uid)).fetchone():
         raise Refus("Ce numéro est déjà utilisé.")
     if email and con.execute("SELECT 1 FROM users WHERE email=? AND id<>?", (email, uid)).fetchone():
@@ -708,32 +647,24 @@ def user_fields(con, uid: int, name: str, phone: str, email: str, by_link: bool 
 
 def save_user(name: str, phone: str = "", is_admin: bool = False, email: str = "") -> None:
     with db.write() as con:
-        fields = user_fields(con, 0, name, phone, email, is_admin=is_admin)
-        con.execute("INSERT INTO users(name,phone,email,is_admin) VALUES(?,?,?,?)", (*fields, int(is_admin)))
+        con.execute("INSERT INTO users(name,phone,email,is_admin) VALUES(?,?,?,?)",
+                    (*user_fields(con, 0, name, phone, email, is_admin), int(is_admin)))
 
 
-def edit_user(uid: int, name: str, phone: str, is_admin: bool, by: int, email: str | None = None) -> None:
+def edit_user(uid: int, name: str, phone: str, is_admin: bool, by: int, email: str = "") -> None:
+    is_admin = is_admin or uid == by                   # on ne peut pas perdre ses propres droits par erreur
     with db.write() as con:
         old = con.execute("SELECT * FROM users WHERE id=? AND active=1", (uid,)).fetchone()
         if not old:
             raise Refus("Utilisateur introuvable.")
-        # Un champ masqué par le mode d'envoi garde sa valeur.
-        mode = channels.mode()
-        email = old["email"] if mode == "sms" or email is None else email
-        by_link = not old["phone"] and not old["email"] and not is_admin
-        name, phone, email = user_fields(con, uid, name, phone, email, by_link, is_admin or uid == by,
-                                         phone_ok=not old["email"])
-        # On ne peut pas perdre ses propres droits par erreur.
+        name, phone, email = user_fields(con, uid, name, phone, email, is_admin)
         con.execute("UPDATE users SET name=?, phone=?, email=?, is_admin=? WHERE id=?",
-                    (name, phone, email, int(is_admin or uid == by), uid))
-        if is_admin and not old["is_admin"]:           # un admin n'entre plus par lien, ni par une session ouverte ainsi
+                    (name, phone, email, int(is_admin), uid))
+        if is_admin and not old["is_admin"]:           # un admin n'entre plus par lien
             con.execute("UPDATE users SET key_hash='', link_key='' WHERE id=?", (uid,))
-            con.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
-        if (phone, email) != (old["phone"], old["email"]):
+        if email != old["email"]:                      # droits ou adresse changés : on se reconnecte
             con.execute("UPDATE logins SET used=1 WHERE user_id=?", (uid,))
-            # Ajouter un premier contact ne déconnecte pas ; en changer, si.
-            if uid != by and any(was and was != now for was, now in
-                                 ((old["phone"], phone), (old["email"], email))):
+            if uid != by:
                 con.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
 
 
@@ -744,19 +675,11 @@ def remove_user(uid: int, by: int) -> None:
 
 
 @app.post("/admin/utilisateur")
-def a_user(request: Request, tasks: BackgroundTasks, uid: int = Form(0), name: str = Form(""),
-           phone: str = Form(""), email: str = Form(""), is_admin: str = Form(""), welcome: str = Form(""),
-           user=Depends(admin)):
+def a_user(request: Request, uid: int = Form(0), name: str = Form(""), phone: str = Form(""),
+           email: str = Form(""), is_admin: str = Form(""), user=Depends(admin)):
     if uid:
         return act(request, user, "utilisateurs", edit_user, uid, name, phone, bool(is_admin), user["id"], email)
-    r = act(request, user, "utilisateurs", save_user, name, phone, bool(is_admin), email)
-    if r.status_code == 303 and welcome:
-        with db.read() as con:
-            new = con.execute("SELECT * FROM users ORDER BY id DESC LIMIT 1").fetchone()
-        to = channels.auto(new)
-        tasks.add_task(jobs.deliver, [(to, texts.build("bienvenue", new["name"], "@" in to))])
-        r.background = tasks
-    return r
+    return act(request, user, "utilisateurs", save_user, name, phone, bool(is_admin), email)
 
 
 @app.post("/admin/utilisateur/{uid}/lien")
@@ -852,64 +775,6 @@ def a_back(request: Request, claim: int, action: str = Form(""), user=Depends(ad
 @app.post("/admin/utilisateur/{uid}/retirer")
 def a_user_remove(request: Request, uid: int, user=Depends(admin)):
     return act(request, user, "utilisateurs", remove_user, uid, user["id"])
-
-
-def render_sms(request, user, draft=("", ""), **kw):
-    messages = []
-    with db.read() as con:
-        auto = {key: jobs.is_auto(con, key) for key in texts.TITLES}
-    for key, title in texts.TITLES.items():
-        text, preview = texts.current(key), texts.sample(key, user["name"], "@" in channels.contact(user))
-        allowed = [(v, h) for v, h in texts.VARS.items()
-                   if v in texts.ALLOWED[key] and (v != "lien" or texts.links_allowed())]
-        messages.append({"key": key, "title": title, "text": draft[1] if draft[0] == key else text, "preview": preview, "vars": allowed,
-                         "parts": sms.parts(preview), "when": texts.WHEN[key], "auto": auto[key], "custom": text != texts.default(key)})
-    return render_admin(request, user, "sms", messages=messages, links=texts.links_allowed(),
-                        spent=sms.spent(), MODES=channels.MODES,
-                        mail_ready=mail.enabled(), **kw)
-
-
-@app.get("/admin/sms", response_class=HTMLResponse)
-def admin_sms(request: Request, user=Depends(admin)):
-    return render_sms(request, user)
-
-
-@app.post("/admin/envoi")
-def a_channels(request: Request, mode: str = Form(""), user=Depends(admin)):
-    try:
-        channels.set_mode(mode)
-    except Refus as e:
-        return render_sms(request, user, error=str(e), status=409)
-    return RedirectResponse("/admin/sms", 303)
-
-
-@app.post("/admin/sms")
-def a_sms(request: Request, tasks: BackgroundTasks, key: str = Form(...), text: str = Form(""),
-          action: str = Form(""), auto: str = Form(""), user=Depends(admin)):
-    try:
-        texts.save(key, "" if action == "reset" else text)
-        with db.write() as con:
-            con.execute("INSERT OR REPLACE INTO sms_auto VALUES(?,?)", (key, int(bool(auto) or key == "code")))
-    except Refus as e:
-        return render_sms(request, user, error=str(e), status=409, draft=(key, text))
-    if action == "test":
-        to = channels.contact(user)
-        tasks.add_task(jobs.deliver, [(to, texts.sample(key, user["name"], "@" in to))])
-        return render_sms(request, user, done=f"Enregistré. L'exemple part vers {to}.")
-    return RedirectResponse(f"/admin/sms#{key}", 303)
-
-
-@app.post("/admin/prevenir")
-def a_notify(request: Request, tasks: BackgroundTasks, cid: int = Form(...), user=Depends(admin)):
-    messages = jobs.phase_messages(cid)
-    if not messages:
-        return render_admin(request, user, error="Le groupe est déjà prévenu pour cette étape.", status=409)
-    tasks.add_task(jobs.deliver, messages)
-    sent = sum(1 for to, _ in messages if to)
-    done = f"{sent} message{'s' if sent > 1 else ''} en cours d'envoi."
-    if sent < len(messages):
-        done += " Partage aussi le message dans votre discussion : certains n'ont pas donné de contact."
-    return render_admin(request, user, done=done)
 
 
 @app.get("/sante", response_class=PlainTextResponse)

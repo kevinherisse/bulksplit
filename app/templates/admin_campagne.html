@@ -29,13 +29,9 @@
   {% if c.phase == 'commandee' %}<a class="btn" href="/admin/retrait">Liste pour le jour du retrait</a>{% endif %}
   {% if not invite_url and c.phase in ('ouverte','ajustement') %}<a class="btn" data-variant="outline" href="/admin/utilisateurs">Inviter le groupe avec un lien</a>
   {% elif share %}<button type="button" class="btn" data-variant="outline" data-share="{{ share }}" data-done="Message copié">Partager dans votre discussion</button>{% endif %}
-  {% if notified %}<p class="muted">Groupe prévenu pour cette étape.</p>
-  {% else %}<form method="post" action="/admin/prevenir" class="stack"><input type="hidden" name="cid" value="{{ c.id }}">
-    <button class="btn" data-variant="secondary">Prévenir par {{ {'sms':'SMS','email':'e-mail','both':'SMS ou e-mail'}[mode] }}{{ ' maintenant' if auto_soon }}</button></form>
-    {% if silent %}<p class="muted">Sans contact, donc pas prévenu{{ 's' if silent|length > 1 }} : {{ silent|join(', ') }}.</p>{% endif %}
-    {% if auto_soon %}<p class="muted">{% if c.phase == 'ouverte' and closed_reason(c) %}Sinon, message automatique le jour de l'ouverture, dès 9 h.{% else %}Sinon, message automatique dans quelques minutes (entre 9 h et 20 h).{% endif %}</p>{% endif %}{% endif %}
 </section></article>
-{% if phone %}<article class="card" id="iphone"><header><h2>SMS depuis ton iPhone</h2><p>Lance le raccourci pour les envoyer.</p></header><section><ul class="lines people-list">{% for m in phone %}
+{% if not ready %}<article class="card"><header><h2>SMS depuis ton téléphone</h2><p>Préviens tout le monde de ton propre numéro, avec le lien personnel de chacun.</p></header><section><a class="btn" data-variant="outline" href="/admin/iphone">Configurer</a></section></article>
+{% elif phone %}<article class="card" id="iphone"><header><h2>SMS depuis ton téléphone</h2><p>Lance le raccourci pour les envoyer.</p></header><section><ul class="lines people-list">{% for m in phone %}
   <li><span><strong>{{ m.title }}</strong><br><small>{{ m.sent }} envoyé{{ 's' if m.sent > 1 }}{% if m.todo %}. À prévenir : {{ m.todo|join(', ') }}{% endif %}{% if m.silent %}. Sans numéro : {{ m.silent|join(', ') }}{% endif %}</small></span>
     {% if m.sent %}<form method="post" action="/admin/iphone/renvoyer" data-confirm="Reproposer ce message à tout le monde ? Certains le recevront deux fois."><input type="hidden" name="cid" value="{{ c.id }}"><input type="hidden" name="kind" value="{{ m.kind }}"><button class="btn" data-variant="ghost" data-size="sm">Tout renvoyer</button></form>{% endif %}</li>{% endfor %}</ul></section></article>{% endif %}
 {% if c.phase != 'commandee' %}{% set editable = c.phase in ('ouverte','ajustement') %}

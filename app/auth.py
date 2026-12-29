@@ -1,24 +1,24 @@
-"""Connexion par code SMS (ou lien, si un expéditeur OVH est validé)."""
+"""Connexion des admins par code e-mail, et sessions de tout le monde."""
 import hashlib
 import hmac
 import secrets
 import time
 
-from . import config, db, policy, texts
+from . import config, core, db, policy
 
 CODE_TTL, MAX_ATTEMPTS = 600, 5
-WHO = "(phone=? OR (email<>'' AND email=?))"   # numéro ou e-mail
+WHO = "email<>'' AND email=? AND is_admin=1 AND active=1"
 
 
 def h(s: str) -> str:
     return hashlib.sha256(s.encode()).hexdigest()
 
 
-def create_login(who: str, by_mail: bool = False) -> str | None:
-    """Prépare un code et renvoie le SMS, ou None (numéro inconnu ou trop de demandes)."""
+def create_login(email: str) -> str | None:
+    """Prépare un code et renvoie le message, ou None (adresse inconnue ou trop de demandes)."""
     now = time.time()
     with db.write() as con:
-        u = con.execute(f"SELECT * FROM users WHERE {WHO} AND active=1", (who, who)).fetchone()
+        u = con.execute(f"SELECT * FROM users WHERE {WHO}", (email,)).fetchone()
         if not u:
             return None
         recent = [r[0] for r in con.execute(
@@ -29,7 +29,8 @@ def create_login(who: str, by_mail: bool = False) -> str | None:
         con.execute("UPDATE logins SET used=1 WHERE user_id=?", (u["id"],))
         con.execute("INSERT INTO logins(user_id,code_hash,link_hash,created_at) VALUES(?,?,?,?)",
                     (u["id"], h(code), h(link), now))
-    return texts.build("code", u["name"], by_mail, code=code, lien=f"{config.BASE_URL}/lien/{link}")
+    return (f"Bonjour {u['name']}, {code} est ton code pour {core.site_name()}. Il est valable 10 min.\n\n"
+            f"Ou ouvre ce lien : {config.BASE_URL}/lien/{link}")
 
 
 def _session(con, user_id: int, days: int) -> str:
@@ -45,13 +46,13 @@ def open_session(user_id: int) -> str:
         return _session(con, user_id, days)
 
 
-def check_code(who: str, code: str) -> str | None:
+def check_code(email: str, code: str) -> str | None:
     days = policy.session_days()
     with db.write() as con:
         r = con.execute(
-            f"SELECT l.* FROM logins l JOIN users u ON u.id=l.user_id WHERE {WHO} AND u.active=1"
+            f"SELECT l.* FROM logins l JOIN users u ON u.id=l.user_id WHERE {WHO}"
             " AND used=0 AND attempts<? AND created_at>? ORDER BY l.id DESC LIMIT 1",
-            (who, who, MAX_ATTEMPTS, time.time() - CODE_TTL)).fetchone()
+            (email, MAX_ATTEMPTS, time.time() - CODE_TTL)).fetchone()
         if not r:
             return None
         if not hmac.compare_digest(r["code_hash"], h(code.replace(" ", ""))):
@@ -65,7 +66,7 @@ def check_link(link: str) -> str | None:
     days = policy.session_days()
     with db.write() as con:
         r = con.execute(
-            "SELECT l.* FROM logins l JOIN users u ON u.id=l.user_id WHERE link_hash=? AND u.active=1"
+            "SELECT l.* FROM logins l JOIN users u ON u.id=l.user_id WHERE link_hash=? AND u.active=1 AND u.is_admin=1"
             " AND used=0 AND created_at>?", (h(link), time.time() - CODE_TTL)).fetchone()
         if not r:
             return None

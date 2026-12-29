@@ -13,20 +13,10 @@ SOURCE_URL = env("SOURCE_URL") or "https://github.com/kevinherisse/bulksplit"
 # Vide : le site porte le nom de la campagne en cours.
 SITE_NAME = env("SITE_NAME")[:40]
 ADMIN_NAME = env("ADMIN_NAME", "Admin")
-ADMIN_PHONE = env("ADMIN_PHONE")
 ADMIN_EMAIL = env("ADMIN_EMAIL").lower()
 
-SMS_MODE = env("SMS_MODE", "console")  # console | ovh
-OVH_APP_KEY = env("OVH_APP_KEY")
-OVH_APP_SECRET = env("OVH_APP_SECRET")
-OVH_CONSUMER_KEY = env("OVH_CONSUMER_KEY")
-OVH_SMS_SERVICE = env("OVH_SMS_SERVICE")
-# Vide : numéro court OVH (code seul). Rempli : nom validé par OVH (code + lien).
-OVH_SENDER = env("OVH_SENDER")
-SMS_DAILY_LIMIT = int(env("SMS_DAILY_LIMIT", "150"))
-SMS_PRICE = float(env("SMS_PRICE", "0.072"))  # euros TTC par SMS, pour l'estimation affichée
-
-MAIL_MODE = env("MAIL_MODE", "off")  # off | console | smtp
+# Codes de connexion des admins : console (dans les journaux) ou smtp (envoi réel).
+MAIL_MODE = env("MAIL_MODE", "console")
 SMTP_HOST = env("SMTP_HOST")
 SMTP_PORT = int(env("SMTP_PORT") or "465")
 SMTP_USER = env("SMTP_USER")

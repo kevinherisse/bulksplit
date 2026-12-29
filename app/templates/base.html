@@ -20,7 +20,7 @@
   <nav>
     {% if user.is_admin or tab %}<a class="btn" data-variant="ghost" data-size="sm" href="{{ '/' if tab else '/admin' }}">{{ 'Retour' if tab else 'Gérer' }}{% if user.is_admin and not tab and waiting() %} <span class="bubble" role="img" aria-label="{{ waiting()|length }} en attente">{{ waiting()|length }}</span>{% endif %}</a>{% endif %}
     {% if not tab %}<a class="btn" data-variant="ghost" data-size="sm" href="/moi">Compte</a>{% endif %}
-    <form method="post" action="/deconnexion" {% if not user.key_hash and not user.phone and not user.email %}data-confirm="Sans lien personnel, tu ne pourras pas revenir sur ta commande. Crée-le d'abord dans « Compte ». Quitter quand même ?"{% endif %}><button class="btn" data-variant="ghost" data-size="sm">Quitter</button></form>
+    <form method="post" action="/deconnexion" {% if not user.key_hash and not user.is_admin %}data-confirm="Sans lien personnel, tu ne pourras pas revenir sur ta commande. Crée-le d'abord dans « Compte ». Quitter quand même ?"{% endif %}><button class="btn" data-variant="ghost" data-size="sm">Quitter</button></form>
   </nav>
 </header>
 {% endif %}

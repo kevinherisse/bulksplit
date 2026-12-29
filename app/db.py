@@ -7,13 +7,10 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS users(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT UNIQUE,
   is_admin INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1,
-  email TEXT NOT NULL DEFAULT '', channel TEXT NOT NULL DEFAULT 'sms' CHECK(channel IN ('sms','email')),
+  email TEXT NOT NULL DEFAULT '',              -- admins seulement, pour leur code de connexion
   asked INTEGER NOT NULL DEFAULT 0);
 CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email) WHERE email<>'';
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS email_codes(
-  user_id INTEGER PRIMARY KEY REFERENCES users(id), email TEXT NOT NULL, code_hash TEXT NOT NULL,
-  created_at REAL NOT NULL, attempts INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS logins(
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
   code_hash TEXT NOT NULL, link_hash TEXT NOT NULL, created_at REAL NOT NULL,
@@ -26,15 +23,6 @@ CREATE TABLE IF NOT EXISTS claims(
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
   secret_hash TEXT NOT NULL UNIQUE, code TEXT NOT NULL, created_at REAL NOT NULL,
   ok INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS sms_texts(key TEXT PRIMARY KEY, text TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS sms_log(
-  id INTEGER PRIMARY KEY, created_at REAL NOT NULL, parts INTEGER NOT NULL DEFAULT 1,
-  is_real INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS sms_auto(key TEXT PRIMARY KEY, enabled INTEGER NOT NULL);
--- Un SMS déjà parti ne repart pas. user_id = 0 : envoi à tout le groupe.
-CREATE TABLE IF NOT EXISTS notices(
-  campaign_id INTEGER NOT NULL, key TEXT NOT NULL, user_id INTEGER NOT NULL DEFAULT 0,
-  sent_at REAL NOT NULL, PRIMARY KEY(campaign_id, key, user_id));
 CREATE TABLE IF NOT EXISTS campaigns(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, order_start TEXT NOT NULL DEFAULT '',
   order_end TEXT NOT NULL DEFAULT '',
@@ -141,5 +129,14 @@ def init() -> None:
     # 0 = tout le monde.
     if "audience_id" not in [r["name"] for r in con.execute("PRAGMA table_info(campaigns)")]:
         con.execute("ALTER TABLE campaigns ADD COLUMN audience_id INTEGER NOT NULL DEFAULT 0")
+    # Fin des SMS par OVH et des e-mails aux membres : ce qui ne sert plus est effacé.
+    if "channel" in [r["name"] for r in con.execute("PRAGMA table_info(users)")]:
+        con.execute("BEGIN IMMEDIATE")
+        con.execute("UPDATE users SET email='' WHERE is_admin=0")
+        con.execute("ALTER TABLE users DROP COLUMN channel")
+        for table in ("email_codes", "sms_texts", "sms_log", "sms_auto", "notices"):
+            con.execute(f"DROP TABLE IF EXISTS {table}")
+        con.execute("DELETE FROM settings WHERE key='channels'")
+        con.execute("COMMIT")
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_key ON users(key_hash) WHERE key_hash<>''")
     con.close()

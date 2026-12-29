@@ -1,12 +1,11 @@
 {% extends "admin.html" %}
-{% macro step(url_body) %}<ul>{% for k, v in url_body %}<li><code>{{ k }}</code> : {{ v }}</li>{% endfor %}</ul>{% endmacro %}
 {% block panel %}
-<div class="intro"><h1>SMS depuis ton iPhone</h1><p>Un raccourci envoie les messages de ton propre numéro. Chacun reçoit son lien personnel et arrive directement sur sa commande.</p></div>
-<article class="card"><header><h2>Clé du raccourci</h2><p>{% if holder %}Active, au nom de {{ holder.name }}. Les personnes dont tu as le numéro ne reçoivent plus les messages automatiques du site : c'est toi qui leur écris.{% else %}Crée une clé, puis suis les étapes ci-dessous sur ton iPhone.{% endif %}</p></header><section class="stack">
+<div class="intro"><h1>SMS depuis ton téléphone</h1><p>Un raccourci envoie les messages de ton propre numéro. Chacun reçoit son lien personnel et arrive directement sur sa commande.</p></div>
+<article class="card"><header><h2>Clé du raccourci</h2><p>{% if holder %}Active, au nom de {{ holder.name }}.{% else %}Crée une clé, puis suis les étapes qui s'affichent ici sur ton iPhone. Avec Android, une appli d'automatisation peut faire la même chose.{% endif %}</p></header><section class="stack">
   {% if key %}<div class="stack newlink"><p>Copie-la maintenant, elle ne sera plus affichée. Garde-la pour toi : elle donne accès aux numéros et aux liens de tes amis.</p><strong class="url">Bearer {{ key }}</strong><button class="btn" data-share="Bearer {{ key }}" data-done="Clé copiée">Copier la clé</button></div>{% endif %}
   <form method="post" action="/admin/iphone/cle" class="acts" {% if holder %}data-confirm="Le raccourci actuel ne marchera plus avec l'ancienne clé. Continuer ?"{% endif %}><button class="btn" {% if holder %}data-variant="outline"{% endif %} name="action" value="new">{{ 'Remplacer la clé' if holder else 'Créer la clé' }}</button>{% if holder %}<button class="btn" data-variant="ghost" name="action" value="off">Désactiver</button>{% endif %}</form>
 </section></article>
-{% if holder %}<article class="card"><section><details {% if key %}open{% endif %}><summary class="btn" data-variant="outline">Créer le raccourci, pas à pas</summary><div class="more stack guide">
+{% if holder %}<article class="card"><section><details {% if key %}open{% endif %}><summary class="btn" data-variant="outline">Créer le raccourci sur iPhone, pas à pas</summary><div class="more stack guide">
   <p>Dans l'app Raccourcis, touche + et ajoute ces actions dans l'ordre. L'action 1 sert de modèle : duplique-la pour les suivantes.</p>
   <ol>
     <li><strong>Obtenir le contenu de l'URL</strong><br>URL : <code>{{ api }}</code><br>Méthode : POST<br>En-têtes : <code>Authorization</code> = ta clé, avec le mot Bearer<br>Corps de la requête : JSON, sans champ</li>

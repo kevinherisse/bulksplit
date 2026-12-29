@@ -12,10 +12,7 @@
         <input class="input" id="name" name="name" autocomplete="given-name" maxlength="40" value="{{ first_name or '' }}" required autofocus></div>
       <div class="field"><label for="email">Ton adresse e-mail</label>
         <input class="input" type="email" id="email" name="email" autocomplete="email" autocapitalize="none" placeholder="prenom@exemple.fr" maxlength="254" value="{{ email or '' }}" required>
-        {% if by_mail %}<p class="muted">Tes codes de connexion arriveront ici : vérifie-la bien.</p>{% endif %}</div>
-      {% if not by_mail %}<div class="field"><label for="phone">Ton numéro de téléphone</label>
-        <input class="input" type="tel" id="phone" name="phone" autocomplete="tel" placeholder="06 12 34 56 78" value="{{ phone or '' }}" required>
-        <p class="muted">L'envoi d'e-mails n'est pas configuré : tes codes de connexion arriveront par SMS.</p></div>{% endif %}
+        <p class="muted">Tes codes de connexion arriveront ici : vérifie-la bien.</p></div>
       <button class="btn" data-size="lg">Créer mon compte</button>
     </form></section>
   {% else %}

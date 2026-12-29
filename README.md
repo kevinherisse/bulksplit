@@ -10,7 +10,7 @@ them together until every crate is full. The interface is in French only for now
 
 | Remplir les caisses | Faire l'avance | Gérer |
 |---|---|---|
-| ![Caisses à compléter](docs/ajustement.png) | ![Avance à l'organisateur](docs/avance.png) | ![Moyens d'envoi](docs/messages.png) |
+| ![Caisses à compléter](docs/ajustement.png) | ![Avance à l'organisateur](docs/avance.png) | ![Suivi des SMS](docs/messages.png) |
 
 ## Comment ça marche
 
@@ -25,8 +25,8 @@ them together until every crate is full. The interface is in French only for now
 - Clics simultanés sans conflit : deux personnes ne peuvent pas prendre la même dernière place.
 - **Aucun compte à créer** : un lien d'invitation pour tout le groupe, chacun donne son prénom et commande.
 - Un lien personnel, facultatif, pour revenir depuis un autre appareil.
-- Ou connexion sans mot de passe, par code reçu en **SMS** ou par **e-mail**. C'est toujours le cas pour les admins.
-- Messages automatiques et rappels, aux textes modifiables.
+- Messages envoyés depuis **ton téléphone**, de ton propre numéro, aux textes modifiables.
+- Les admins se connectent sans mot de passe, par un code reçu par e-mail.
 - Paiement par lien (Lydia, PayPal…), virement, Wero ou espèces. Le site ne touche jamais l'argent.
 - Frais de port facultatifs, photos ou emojis des produits, dates par étape.
 - Respect des données : pas de traceur ni de service tiers dans les pages, export, effacement, durées réglables.
@@ -43,7 +43,7 @@ ADMIN_NAME=Camille MAIL_MODE=console uv run uvicorn app.main:app
 
 Ouvre le lien `/installation` affiché dans le terminal pour créer ton compte avec ton adresse e-mail.
 Ensuite, les codes de connexion s'affichent aussi dans le terminal.
-Aucun message n'est envoyé dans ce mode.
+Aucun e-mail n'est envoyé dans ce mode.
 
 ## Mettre en ligne
 
@@ -58,12 +58,12 @@ docker compose logs app  # ouvre le lien /installation pour créer ton compte
 Caddy obtient le certificat HTTPS. Les données sont dans le volume Docker `data` (une base SQLite) :
 **pense à le sauvegarder**, rien n'est automatique pour l'instant.
 
-Lance un seul processus de l'application : les envois automatiques tournent dedans.
+Lance un seul processus de l'application : les tâches de fond tournent dedans.
 
 ## Réglages
 
 Le fichier [`.env.example`](.env.example) documente toutes les variables. Le reste se règle dans
-l'interface, avec le bouton « Gérer » : produits, dates, personnes, textes des messages, données personnelles.
+l'interface, avec le bouton « Gérer » : produits, dates, personnes, textes des SMS, données personnelles.
 
 ### Accès par lien
 
@@ -73,35 +73,25 @@ Dans « Utilisateurs », crée le lien d'invitation et colle-le dans votre discu
 - Un prénom déjà pris est refusé, pour que personne ne prenne la place d'un autre.
 - Nouveau téléphone, lien personnel perdu ? « C'est moi » affiche un code à t'envoyer. Tu acceptes dans « Utilisateurs » si c'est bien cette personne, et sa commande s'ouvre sur son appareil.
 - Un lien personnel ouvre le compte de quelqu'un, comme une clé. Il reste le même jusqu'à son remplacement et n'ouvre jamais un compte admin. Il est enregistré dans la base : protège tes sauvegardes.
-- Sans contact, pas de rappel automatique : le bouton « Partager dans votre discussion » prépare le message.
+- Le site n'écrit à personne tout seul. Sans numéro, le bouton « Partager dans votre discussion » prépare le message.
 
 ### Audiences
 
 Dans « Utilisateurs », crée des listes (famille, collègues…) et choisis-en une pour la campagne. Les autres ne la voient pas et ne reçoivent rien.
 Qui entre par le lien d'invitation rejoint l'audience de la campagne en cours.
 
-### SMS depuis ton iPhone
+### SMS depuis ton téléphone
 
-« Messages > SMS depuis ton iPhone » donne une clé et les étapes d'un raccourci Apple. Il demande la campagne et le message, puis envoie les SMS de ton numéro, avec le lien personnel de chacun.
+L'onglet « SMS » donne une clé et les étapes d'un raccourci Apple. Il demande la campagne et le message, puis envoie les SMS de ton numéro, avec le lien personnel de chacun.
 
 - Tout passe par `POST /api/sms`, en JSON : `{}` donne les campagnes, `{"campagne"}` les messages, `{"campagne", "etape"}` les SMS, `{"envoye"}` note un envoi.
+- Prévu pour Raccourcis sur iPhone. Sur Android, une appli d'automatisation qui sait appeler une adresse web et envoyer des SMS peut suivre les mêmes étapes (pas testé).
 - La clé ne change ni les étapes ni les commandes, mais elle lit les numéros et les liens des personnes à prévenir. Ne partage pas le raccourci.
-- Qui a un numéro ne reçoit plus les messages automatiques du site, pour éviter les doublons.
 
 ### E-mail
 
-Remplis `MAIL_MODE=smtp` et les variables `SMTP_*`. Fais-le avant de créer ton
-compte : le site fonctionne alors par e-mail seulement, sans aucun SMS.
-
-### SMS avec OVHcloud
-
-Crée une clé sur https://eu.api.ovh.com/createToken/ avec seulement `GET /auth/time` et
-`POST /sms/*/jobs`, puis passe `SMS_MODE=ovh`.
-
-- Sans `OVH_SENDER`, les SMS partent d'un numéro court à 5 chiffres. OVH y interdit les liens.
-- Avec un nom d'expéditeur validé par OVH (11 caractères maximum), les liens sont possibles.
-
-`SMS_DAILY_LIMIT` plafonne les envois quotidiens.
+Seuls les admins ont une adresse e-mail : leur code de connexion y arrive. Remplis `MAIL_MODE=smtp` et les
+variables `SMTP_*`. Sans cela, le code s'affiche dans les journaux.
 
 ### Paiement
 
@@ -121,7 +111,9 @@ Pas d'étape de construction ni de framework JavaScript.
 | Fichier | Rôle |
 |---|---|
 | `app/core.py` | règles : étapes, caisses, verrouillage, parts |
-| `app/jobs.py` | envois automatiques |
+| `app/invite.py`, `app/audience.py` | liens d'accès, audiences |
+| `app/iphone.py` | SMS envoyés par le raccourci |
+| `app/jobs.py` | étapes à date fixe, ménage |
 | `app/privacy.py`, `app/policy.py` | données personnelles |
 | `app/main.py` | pages et formulaires |
 

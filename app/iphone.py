@@ -7,7 +7,7 @@ import re
 import secrets
 import time
 
-from . import auth, config, core, db, invite, texts
+from . import auth, config, core, db, invite
 
 # clé : (étape, titre, texte). Écrits à la première personne : ils partent du numéro de l'organisateur.
 KINDS = {
@@ -88,11 +88,20 @@ def save_text(kind: str, new: str) -> None:
             con.execute("INSERT INTO settings VALUES(?,?)", (f"tel_{kind}", new))
 
 
+def fill(text: str, values: dict) -> str:
+    def put(part: str) -> str:
+        return re.sub(r"\{(\w+)\}", lambda m: str(values.get(m[1], "")), part)
+
+    def optional(m) -> str:                    # [ ... ] disparaît si une information manque
+        return put(m[1]) if all(values.get(v) for v in re.findall(r"\{(\w+)\}", m[1])) else ""
+    return re.sub(r" {2,}", " ", put(re.sub(r"\[([^\]]*)\]", optional, text))).strip()
+
+
 def _write(kind: str, c, name: str, link: str, cents: int) -> str:
-    return texts.fill(text(kind), {
+    return fill(text(kind), {
         "prenom": name.split()[0][:20], "campagne": f"«\u00a0{c['name']}\u00a0»", "lien": link,
         "date": core.fr(core.window(c)[1]), "retrait": core.fr(c["pickup"]),
-        "montant": f"{cents // 100},{cents % 100:02d} €" if cents else ""}, gsm=False)
+        "montant": f"{cents // 100},{cents % 100:02d} €" if cents else ""})
 
 
 # --- À qui écrire -------------------------------------------------------------
