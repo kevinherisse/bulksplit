@@ -613,6 +613,10 @@ def test_policy_is_editable_and_applied(base):
     with TestClient(main.app) as web:
         assert web.get("/admin/donnees").url.path == "/connexion"
         web.cookies.set(main.COOKIE, admin_session())
+        assert "90 jours (30 jours pour les organisateurs)" in web.get("/confidentialite").text
+        web.post("/admin/donnees", data={"contact": "", "months": 6, "days": 7})
+        assert "7 jours (7 jours pour les organisateurs)" in web.get("/confidentialite").text
+        web.cookies.set(main.COOKIE, admin_session())
         web.post("/admin/donnees", data={"contact": "rgpd@exemple.fr", "months": 6, "days": 30})
         html = web.get("/confidentialite").text
         assert "rgpd@exemple.fr" in html and "6 mois" in html and "30 jours" in html and "{" not in html
@@ -1592,7 +1596,7 @@ def test_admin_sessions_are_shorter(base):
     boss = chef()
     auth.open_session(boss), auth.open_session(1)
     days = lambda uid: (q("SELECT expires_at FROM sessions WHERE user_id=?", uid) - time.time()) / 86400  # noqa: E731
-    assert round(days(boss)) == auth.ADMIN_DAYS and round(days(1)) == policy.session_days()
+    assert round(days(boss)) == policy.ADMIN_DAYS and round(days(1)) == policy.session_days()
 
 
 def test_replacing_a_link_disconnects_the_lost_phone(base):

@@ -9,7 +9,6 @@ from . import config, core, db, policy
 
 CODE_TTL, LINK_TTL = 600, 3600                  # secondes : le code, et le lien du même e-mail
 MAX_ATTEMPTS, MAX_PER_DAY = 5, 20              # essais ratés : par code, et par compte sur 24 h
-ADMIN_DAYS = 30                                # un admin inactif plus longtemps redemande un code
 log = logging.getLogger("uvicorn.error")
 WHO = "email<>'' AND email=? AND is_admin=1 AND active=1"
 
@@ -42,7 +41,7 @@ def create_login(email: str, device: str) -> str | None:
 
 
 def _days(con, user_id: int, days: int) -> int:
-    return min(days, ADMIN_DAYS) if con.execute("SELECT is_admin FROM users WHERE id=?", (user_id,)).fetchone()[0] else days
+    return min(days, policy.ADMIN_DAYS) if con.execute("SELECT is_admin FROM users WHERE id=?", (user_id,)).fetchone()[0] else days
 
 
 def _session(con, user_id: int, days: int) -> str:

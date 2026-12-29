@@ -4,7 +4,9 @@ import time
 
 from . import config, core, db
 
+ADMIN_DAYS = 30      # un admin inactif plus longtemps redemande un code
 VARS = {"organisateur": "ton prénom", "contact": "contact", "mois": "durée des campagnes", "jours": "durée de connexion",
+        "jours_admin": "durée de connexion des organisateurs",
         "paiement": "phrase sur Lydia"}
 DEFAULT = """Ce site sert à passer des commandes groupées entre amis. Il ne contient ni publicité, ni mesure d'audience, et tes données ne sont pas revendues.
 
@@ -16,7 +18,7 @@ DEFAULT = """Ce site sert à passer des commandes groupées entre amis. Il ne co
 - Ton lien personnel, qui ouvre ton compte sans mot de passe.
 - Pour les organisateurs seulement, une adresse e-mail où recevoir leur code de connexion.
 - Tes quantités, le montant de ta part et si elle est réglée, pour passer et distribuer la commande. Le site ne voit jamais ta carte ni ton compte bancaire.
-- Un cookie de connexion, indispensable pour rester connecté {jours}. Si tu demandes à retrouver ton compte, un second cookie garde ta demande 24 heures au plus. Ton choix d'affichage clair ou sombre reste sur ton appareil.
+- Un cookie de connexion, indispensable pour rester connecté {jours} ({jours_admin} pour les organisateurs). Si tu demandes à retrouver ton compte, un second cookie garde ta demande 24 heures au plus. Quand un organisateur demande un code, un autre cookie reconnaît son appareil pendant une heure. Ton choix d'affichage clair ou sombre reste sur ton appareil.
 
 # Qui peut les voir
 Les organisateurs seulement. Les autres participants voient le total du groupe, jamais ton nom ni ta part.
@@ -65,6 +67,7 @@ def blocks(source: str | None = None) -> list[tuple[str, object]]:
     values = {
         "organisateur": config.ORGANIZER, "contact": f", joignable à {who}" if who else "",
         "mois": _s(months(), "mois", "mois"), "jours": _s(session_days(), "jour", "jours"),
+        "jours_admin": _s(min(session_days(), ADMIN_DAYS), "jour", "jours"),
         "paiement": f"Si tu règles avec {config.PAY_NAME}, tu quittes ce site et ses propres règles "
                     "s'appliquent." if config.PAY_URL else ""}
     out: list[tuple[str, object]] = []
