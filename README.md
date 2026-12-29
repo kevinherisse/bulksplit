@@ -100,12 +100,6 @@ variables `SMTP_*`. Sans cela, le code s'affiche dans les journaux.
 `{centimes}` (2500) ou `{reference}`, ils sont remplis pour chacun. Pour une page Lydia, ajoute à ton lien
 `&hide_lydia=1&a={centimes}&d={reference}` : le montant est fixé, il reste à choisir le virement bancaire. `IBAN` et `WERO_PHONE` ajoutent ces moyens.
 
-Avec `IBAN` et `IBAN_HOLDER`, la page affiche aussi, sur ordinateur, un QR code de virement européen (EPC, dit
-GiroCode) : l'appli de la banque remplit le virement, si elle sait le lire. Le site le crée lui-même.
-
-Peu de banques françaises lisent ce format. `WERO_LINK` le remplace par ton QR code Wero : scanne celui de ton appli
-avec l'appareil photo d'un autre téléphone et copie l'adresse. Le montant reste à saisir.
-
 ## Développer
 
 ```sh

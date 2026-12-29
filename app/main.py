@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import audience, auth, config, core, db, invite, iphone, jobs, look, mail, policy, privacy, setup, virement
+from . import audience, auth, config, core, db, invite, iphone, jobs, look, mail, policy, privacy, setup
 from .core import Refus
 
 HERE = Path(__file__).parent
@@ -59,7 +59,7 @@ def jour(iso: str) -> str:
 tpl.env.filters |= {"euros": euros, "jour": jour,
                     "iban": lambda s: " ".join(re.findall(".{1,4}", s.replace(" ", "")))}
 tpl.env.globals |= {"PHASES": core.PHASES, "LABELS": core.LABELS, "WINDOWS": core.WINDOWS,
-                    "window": core.window, "pay_link": core.pay_link, "pay_filled": core.pay_filled, "qr": virement.qr, "wero": virement.wero, "closed_reason": core.closed_reason, "config": config,
+                    "window": core.window, "pay_link": core.pay_link, "pay_filled": core.pay_filled, "closed_reason": core.closed_reason, "config": config,
                     "waiting": invite.waiting}
 
 

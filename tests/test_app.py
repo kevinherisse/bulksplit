@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import audience, auth, config, core, db, invite, iphone, jobs, look, mail, main, policy, privacy, virement
+from app import audience, auth, config, core, db, invite, iphone, jobs, look, mail, main, policy, privacy
 
 
 @pytest.fixture
@@ -456,41 +456,21 @@ def test_pay_button_and_announcement(base, monkeypatch):
         assert "j'ai avancé" in web.get("/").text
 
 
-def test_transfer_qr_code(base, monkeypatch):
-    monkeypatch.setattr(config, "IBAN", "fr14 2004 1010 0505 0001 3m02 606")
-    monkeypatch.setattr(config, "IBAN_HOLDER", "Zoé  Exemple")
-    assert virement.payload(2505, "FRUITS1-LEA2").split("\n") == [
-        "BCD", "002", "1", "SCT", "", "Zoé Exemple", "FR1420041010050500013M02606", "EUR25.05", "", "", "FRUITS1-LEA2"]
-    take(1, 9)
-    core.move_phase(1, "ouverte", 1)
-    core.move_phase(1, "ajustement", 1)
-    with TestClient(main.app) as web:
-        web.cookies.set(main.COOKIE, auth.open_session(1))
-        assert '<div class="qr"><svg' in web.get("/").text and "BIC" not in web.get("/").text
-        monkeypatch.setattr(config, "BIC", "TESTFRPPXXX")
-        assert 'data-copy="TESTFRPPXXX"' in web.get("/").text
-        for iban, holder in (("FR15 2004 1010 0505 0001 3M02 606", "Zoé"), ("n'importe quoi", "Zoé"), ("", "Zoé"),
-                             ("FR14 2004 1010 0505 0001 3M02 606", "")):              # faute de frappe : pas de QR code
-            monkeypatch.setattr(config, "IBAN", iban)
-            monkeypatch.setattr(config, "IBAN_HOLDER", holder)
-            assert 'class="qr"' not in web.get("/").text
-
-
-def test_wero_qr_code_replaces_transfer(base, monkeypatch):
-    link = "https://share.wero-wallet.eu/p/1/c/abcDEF123"
-    copied = "https://start.wero-wallet.eu/?wero-uc=share&wero-url=https%3A%2F%2Fshare.wero-wallet.eu%2Fp%2F1%2Fc%2FabcDEF123"
-    for value, expected in ((link, link), (copied, link), ("", ""), ("https://pirate.example/p/1/c/x", ""),
-                            ("https://start.wero-wallet.eu/?wero-url=https%3A%2F%2Fpirate.example%2Fp%2Fx", "")):
-        monkeypatch.setattr(config, "WERO_LINK", value)
-        assert virement.wero() == expected
-    monkeypatch.setattr(config, "WERO_LINK", link)
+def test_transfer_details(base, monkeypatch):
+    monkeypatch.setattr(config, "IBAN", "FR14 2004 1010 0505 0001 3M02 606")
+    monkeypatch.setattr(config, "IBAN_HOLDER", "Zoé Exemple")
     take(1, 9)
     core.move_phase(1, "ouverte", 1)
     core.move_phase(1, "ajustement", 1)
     with TestClient(main.app) as web:
         web.cookies.set(main.COOKIE, auth.open_session(1))
         html = web.get("/").text
-        assert '<div class="qr"><svg' in html and "Avec Wero" in html
+        assert 'data-copy="FR1420041010050500013M02606"' in html and "Zoé Exemple" in html
+        assert "BIC" not in html and "Wero" not in html
+        monkeypatch.setattr(config, "BIC", "TESTFRPPXXX")
+        monkeypatch.setattr(config, "WERO_PHONE", "0600000000")
+        html = web.get("/").text
+        assert 'data-copy="TESTFRPPXXX"' in html and "Virement, Wero ou espèces" in html
 
 
 def test_undo_only_by_author_and_in_time(base, monkeypatch):
