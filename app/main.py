@@ -58,7 +58,7 @@ def jour(iso: str) -> str:
 
 tpl.env.filters |= {"euros": euros, "qte": core.amount, "mesure": core.measure, "jour": jour,
                     "iban": lambda s: " ".join(re.findall(".{1,4}", s.replace(" ", "")))}
-tpl.env.globals |= {"PHASES": core.PHASES, "step_form": core.step_form, "progress": core.progress, "LABELS": core.LABELS, "WINDOWS": core.WINDOWS,
+tpl.env.globals |= {"PHASES": core.PHASES, "step_form": core.step_form, "progress": core.progress, "lots": core.lots, "LABELS": core.LABELS, "WINDOWS": core.WINDOWS,
                     "window": core.window, "pay_link": core.pay_link, "pay_filled": core.pay_filled, "closed_reason": core.closed_reason, "config": config,
                     "waiting": invite.waiting}
 
@@ -102,8 +102,7 @@ def admin(user=Depends(me)):
 
 
 def page(request, name, status=200, **ctx):
-    return tpl.TemplateResponse(request, name, {"site_name": core.site_name(), "order_name": core.order_name(),
-                                            "crate": core.crate_icon(), **ctx}, status_code=status)
+    return tpl.TemplateResponse(request, name, {"site_name": core.site_name(), "order_name": core.order_name(), **ctx}, status_code=status)
 
 
 def signed_in(token: str):
@@ -354,12 +353,12 @@ def adjust(request: Request, product: int = Form(...), delta: int = Form(...), u
     return render_board(request, user, name)
 
 
-def uploaded(file: UploadFile | None, icon: bool = False) -> bytes | None:
+def uploaded(file: UploadFile | None) -> bytes | None:
     raw = file.file.read(look.MAX_UPLOAD + 1) if file else b""
     if not raw:
         return None
     try:
-        return look.shrink(raw, icon)
+        return look.shrink(raw)
     except look.BadLook as e:
         raise Refus(str(e)) from None
 
@@ -388,13 +387,6 @@ def paid(request: Request, cid: int = Form(...), paid: int = Form(...), user=Dep
     except Refus as e:
         return render_board(request, user, name, 409, str(e))
     return render_board(request, user, name)
-
-
-@app.get("/caisse")
-def crate_file(user=Depends(me)):
-    with db.read() as con:
-        row = con.execute("SELECT image FROM crate_icon WHERE image IS NOT NULL").fetchone()
-    return picture_response(row["image"]) if row else PlainTextResponse("Pas d'image.", 404)
 
 
 @app.get("/photo/{pid}")
@@ -570,19 +562,6 @@ def a_product(request: Request, cid: int = Form(...), pid: int = Form(0), name: 
             core.edit_product(pid, name, unit, sizes, emoji, color, image, step, note)
         else:
             core.add_product(cid, name, unit, sizes, emoji or None, color, image, step or core.WHOLE, note or "")
-    return act(request, user, "campagne", save)
-
-
-@app.post("/admin/caisse")
-def a_crate(request: Request, emoji: str = Form(""), image: UploadFile | None = File(None),
-            reset: str = Form(""), user=Depends(admin)):
-    def save():
-        if reset:
-            return core.set_crate_icon()
-        img = uploaded(image, icon=True)
-        if not img and not emoji.strip():
-            raise Refus("Choisis un emoji ou une image.")
-        core.set_crate_icon(emoji if not img else "", img)
     return act(request, user, "campagne", save)
 
 

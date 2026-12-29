@@ -2,12 +2,12 @@
 {% macro product_fields(p, pre='', frozen=false, guess=false, photo_src='') %}
 <div class="stack" {% if guess %}data-guess{% endif %}>
   <div class="field"><label for="{{ pre }}name">Nom du produit</label><input class="input" id="{{ pre }}name" name="{{ pre }}name" data-look="name" value="{{ p.name if p }}" placeholder="Oranges Navel bio" maxlength="60" {% if not pre %}required{% endif %}></div>
-  <fieldset class="formats"><legend>Formats de caisse</legend>
+  <fieldset class="formats"><legend>Tailles de lot</legend>
     <div class="format head"><span>Taille</span><span>Prix (€)</span></div>
     {% for k, v in (p.formats if p and p.formats else [('','')]) %}<div class="format">
-      <input class="input" name="{{ pre }}size" inputmode="numeric" aria-label="Taille de la caisse" value="{{ k }}" placeholder="9" {% if frozen %}readonly{% endif %}>
-      <input class="input" name="{{ pre }}price" inputmode="decimal" aria-label="Prix de la caisse" value="{{ v if v is string else v|euros|replace(' €','') }}" placeholder="24,50"></div>{% endfor %}
-    {% if not frozen %}<button type="button" class="btn" data-variant="ghost" data-size="sm" data-add-format>+ Autre format</button>{% endif %}
+      <input class="input" name="{{ pre }}size" inputmode="numeric" aria-label="Taille du lot" value="{{ k }}" placeholder="9" {% if frozen %}readonly{% endif %}>
+      <input class="input" name="{{ pre }}price" inputmode="decimal" aria-label="Prix du lot" value="{{ v if v is string else v|euros|replace(' €','') }}" placeholder="24,50"></div>{% endfor %}
+    {% if not frozen %}<button type="button" class="btn" data-variant="ghost" data-size="sm" data-add-format>+ Autre taille</button>{% endif %}
   </fieldset>
   {% if frozen %}<p class="muted">Part minimale : {{ 1|qte(p) }}. Elle ne change plus pendant l'ajustement.</p>
   {% else %}{% set part = step_form(p) %}<div class="part-size stack">

@@ -65,10 +65,6 @@ CREATE TABLE IF NOT EXISTS formats(
   product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
   size INTEGER NOT NULL CHECK(size > 0), price INTEGER NOT NULL CHECK(price >= 0),
   PRIMARY KEY(product_id, size));
--- Icône de caisse choisie par l'admin ; aucune ligne = la caisse en bois d'origine.
-CREATE TABLE IF NOT EXISTS crate_icon(
-  id INTEGER PRIMARY KEY CHECK(id = 1), emoji TEXT NOT NULL DEFAULT '',
-  image BLOB, tag TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS orders(
   user_id INTEGER NOT NULL REFERENCES users(id),
   product_id INTEGER NOT NULL REFERENCES products(id),
@@ -161,6 +157,7 @@ def init() -> None:
                 " ON k.key='phone_key' AND o.key='phone_owner' JOIN users u ON u.id=CAST(o.value AS INTEGER)")
     con.execute("DELETE FROM settings WHERE key IN ('phone_key','phone_owner')")
     con.execute("COMMIT")
+    con.execute("DROP TABLE IF EXISTS crate_icon")          # un lot complet est dessiné, plus d'icône à choisir
     con.execute("DROP TABLE IF EXISTS shortcut_file")       # le raccourci est livré avec le site
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_key ON users(key_hash) WHERE key_hash<>''")
     con.close()

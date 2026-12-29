@@ -110,7 +110,7 @@ def test_phase_rules(base):
         core.move_phase(1, "ouverte", 1)          # personne n'a commandé
     take(1, 8)
     core.move_phase(1, "ouverte", 1)
-    with pytest.raises(core.Refus, match="incomplètes"):
+    with pytest.raises(core.Refus, match="incomplets"):
         core.move_phase(1, "ajustement", 1)
     take(2, 1)
     core.move_phase(1, "ajustement", 1)
@@ -400,24 +400,16 @@ def test_picture():
     assert core.picture(9, 0, 0)["full"] == 0
 
 
-def test_crate_icon(base):
-    png = io.BytesIO()
-    Image.new("RGBA", (400, 200), (0, 0, 0, 0)).save(png, "PNG")
-    take(1, 9)
+def test_lots_wording_and_piles(base):
+    take(1, 23)
     with TestClient(main.app) as web:
-        assert web.get("/static/caisse.svg").status_code == 200
-        web.cookies.set(main.COOKIE, admin_session())
-        assert "/static/caisse.svg" in web.get("/").text
-        web.post("/admin/caisse", data={"emoji": "🧺"})
-        assert '<span class="box">🧺</span>' in web.get("/").text
-        web.post("/admin/caisse", data={"emoji": "🧺"}, files={"image": ("c.png", png.getvalue())})
-        assert "/caisse?v=" in web.get("/").text
-        img = Image.open(io.BytesIO(web.get("/caisse").content))
-        assert img.size == (160, 80) and img.convert("RGBA").getpixel((0, 0))[3] == 0
-        assert web.post("/admin/caisse", data={"emoji": ""}).status_code == 409
-        assert web.post("/admin/caisse", data={"emoji": "<script>"}).status_code == 409
-        web.post("/admin/caisse", data={"reset": "1"})
-        assert "/static/caisse.svg" in web.get("/").text
+        web.cookies.set(main.COOKIE, auth.open_session(1))
+        html = web.get("/").text
+        assert html.count('class="pile"') == 2 and html.count('class="me"') == 5 and "Lot de 9 kg" in html
+        assert "aisse" not in html
+    f = lambda sizes, step, unit="kg": core.lots({"formats": [(k, 1) for k in sizes], "unit": unit, **dict(zip(("step", "base", "sub"), step))})
+    assert f([2, 6, 9], (500, 1000, "g")) == "Lots de 2, 6 ou 9 kg" and f([1], (450, 900, "g"), "lot") == "Lot de 900 g"
+    assert f([1, 4], (250, 500, "g"), "paquet") == "Lots de 500 g ou 2 kg" and f([1, 4], core.WHOLE, "paquet") == "Lots de 1 ou 4 paquet"
 
 
 def test_pay_button_and_announcement(base, monkeypatch):
@@ -463,9 +455,9 @@ def test_displayed_price_is_a_ceiling(base):
     with TestClient(main.app) as web:
         web.cookies.set(main.COOKIE, auth.open_session(1))
         html = web.get("/").text
-        assert "4,50 € / kg</strong> <span>au maximum" in html and "Caisses de 2, 6 ou 9 kg" in html
+        assert "4,50 € / kg</strong> <span>au maximum" in html and "Lots de 2, 6 ou 9 kg" in html
         assert "8,00 € / paquet</strong> <span>au maximum" in html and "7,00 € / pot</strong></p>" in html
-        assert "2,78 € / kg</strong></p>" in html and "Caisse de 9 kg" in html
+        assert "2,78 € / kg</strong></p>" in html and "Lot de 9 kg" in html
         # Les caisses à remplir ensemble d'abord, ce qui se prend à l'unité ensuite, sans dessin de caisse.
         crates, singles = html.split("À l&#39;unité</h2>")
         assert "À partager</h2>" in crates and "Citrons" in crates and "Olives" not in crates
@@ -538,10 +530,10 @@ def test_todo_total_and_pickup(base):
         web.cookies.set(main.COOKIE, admin_session())
         uid = q("SELECT id FROM users WHERE is_admin=1")
         core.move_phase(1, "ouverte", 1)
-        assert "Une caisse à compléter" in web.get("/").text and "totalbar" not in web.get("/").text
+        assert "Un lot à compléter" in web.get("/").text and "totalbar" not in web.get("/").text
         html = web.post("/ajuster", data={"product": 1, "delta": 1}).text
-        assert "Tout tombe juste" in html and "Caisse complétée" in html and "totalbar" in html
-        assert "Une caisse à compléter" in web.post("/annuler", data={"product": 1}).text
+        assert "Tout tombe juste" in html and "Lot complété" in html and "totalbar" in html
+        assert "Un lot à compléter" in web.post("/annuler", data={"product": 1}).text
         core.change_qty(uid, 1, 1)
         web.post("/admin/commande", data={"cid": 1, "name": "T", "ship_on": "1", "ship_amount": "10"})
         assert "Frais de port" in web.get("/").text
@@ -930,7 +922,7 @@ def test_iphone_shortcut(base, monkeypatch):
         core.announce(2, 1, True)
         pay = ask(campagne="Test", etape=step())["messages"]
         assert len(pay) == 1 and "25,00 €" in pay[0]["texte"]
-        assert ask(campagne="Test", etape="Ajustement : compléter les caisses (1 SMS)")["messages"] == []
+        assert ask(campagne="Test", etape="Ajustement : compléter les lots (1 SMS)")["messages"] == []
         # Essai, erreurs, clé retirée.
         assert ask(campagne=iphone.TEST, etape="Paiement : relancer")["messages"][0]["numero"] == "+33600000000"
         assert ask(envoye="essai") == {"ok": True} and "messages" in ask(envoye="1-x-1")

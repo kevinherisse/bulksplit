@@ -5,17 +5,17 @@
 <div class="intro">
   {% if config.SITE_NAME %}<h1>{{ order_name }}</h1>{% endif %}
   {% include "_steps.html" %}
-  <p>{% if c.phase == 'ouverte' %}Choisis tes quantités avec + et −, c'est enregistré tout seul. On remplira les caisses ensemble à l'étape suivante.
-  {% elif c.phase == 'ajustement' %}Ajoute ou retire pour remplir chaque caisse. Dès qu'elle est pleine, elle se verrouille.
-  {% elif c.phase == 'paiement' %}Les caisses sont complètes !
+  <p>{% if c.phase == 'ouverte' %}Choisis tes quantités avec + et −, c'est enregistré tout seul. On complétera les lots ensemble à l'étape suivante.
+  {% elif c.phase == 'ajustement' %}Ajoute ou retire pour compléter chaque lot. Dès qu'il est complet, il se verrouille.
+  {% elif c.phase == 'paiement' %}Les lots sont complets !
   {% else %}La commande est passée. Voici ce qui t'attend.{% endif %}
   {% set closed = closed_reason(c) %}{% if closed and c.phase in ('ouverte','ajustement') %}<strong>{{ closed }}</strong>{% elif window(c)[1] %}<strong>Jusqu'au {{ window(c)[1]|jour }}.</strong>{% endif %}{% if c.pickup|jour %} Retrait prévu le {{ c.pickup|jour }}.{% endif %}</p>
 </div>
 
 {% if c.phase == 'ajustement' and not closed %}
 {% set todo = products|rejectattr('ok')|list %}
-<section class="todo" aria-label="Caisses à compléter">
-  {% if todo %}<h2>{{ 'Une caisse' if todo|length == 1 else todo|length ~ ' caisses' }} à compléter</h2>
+<section class="todo" aria-label="Lots à compléter">
+  {% if todo %}<h2>{{ 'Un lot' if todo|length == 1 else todo|length ~ ' lots' }} à compléter</h2>
   <p>Touche un produit pour aider à le finir.</p>
   <ul>{% for p in todo %}<li><a class="btn" data-variant="outline" href="#produit-{{ p.id }}"><span>{{ p.emoji }} {{ p.name }}</span><strong>+{{ p.missing|qte(p) }}</strong></a></li>{% endfor %}</ul>
   {% else %}<h2>Tout tombe juste, bravo !</h2><p>Il n'y a plus rien à compléter.</p>{% endif %}
@@ -23,7 +23,7 @@
 {% if c.phase in ('ouverte','ajustement') %}
 {% set crates, singles = [], [] %}
 {% for p in products %}{% set _ = (crates if p.shared else singles).append(p) %}{% endfor %}
-{% for title, text, group in [('À partager', 'On remplit les caisses à plusieurs.', crates), ("À l'unité", 'Pas de caisse à remplir, prends ce que tu veux.', singles)] if group %}
+{% for title, text, group in [('À partager', 'On complète les lots à plusieurs.', crates), ("À l'unité", 'Rien à compléter, prends ce que tu veux.', singles)] if group %}
 <section class="part">
   {% if crates and singles %}<header><h2>{{ title }}</h2><p>{{ text }}</p></header>{% endif %}
   <div class="shelf">{% for p in group %}{% include "_product.html" %}{% endfor %}</div>
@@ -33,7 +33,7 @@
 
 {% if mine %}
 <article class="card mine" id="ma-part">
-  <header><h2>Ta part</h2>{% if c.phase in ('ouverte','ajustement') %}<p>C'est enregistré, rien d'autre à faire. Le total est une estimation, au meilleur prix pour la quantité du groupe. Il sera fixé quand les caisses seront pleines.</p>{% endif %}</header>
+  <header><h2>Ta part</h2>{% if c.phase in ('ouverte','ajustement') %}<p>C'est enregistré, rien d'autre à faire. Le total est une estimation, au meilleur prix pour la quantité du groupe. Il sera fixé quand les lots seront complets.</p>{% endif %}</header>
   <section>
     <ul class="lines">{% for l in mine.lines %}<li><span>{{ l.name }}, {{ l.qty|qte(l) }}{% if l.note %}<small class="note">{{ l.note }}</small>{% endif %}</span><span>{{ l.cents|euros }}</span></li>{% endfor %}
       {% if mine.shipping %}<li><span>Frais de port</span><span>{{ mine.shipping|euros }}</span></li>{% endif %}

@@ -16,11 +16,11 @@ KINDS = {
                 "Choisis ce que tu veux ici, sans mot de passe : {lien}"),
     "relance": ("ouverte", "Commandes : relancer ceux qui n'ont rien pris",
                 "Salut {prenom} ! Tu veux quelque chose dans la commande {campagne} ?[ C'est ouvert jusqu'au {date}.] {lien}"),
-    "ajustement": ("ajustement", "Ajustement : compléter les caisses",
-                   "Salut {prenom} ! On complète les caisses[ jusqu'au {date}]. "
+    "ajustement": ("ajustement", "Ajustement : compléter les lots",
+                   "Salut {prenom} ! On complète les lots[ jusqu'au {date}]. "
                    "Regarde ce qui manque et ajuste ta part ici : {lien}"),
     "paiement": ("paiement", "Paiement : demander l'avance",
-                 "Salut {prenom} ! Les caisses sont complètes, ta part est de {montant}. "
+                 "Salut {prenom} ! Les lots sont complets, ta part est de {montant}. "
                  "Tu peux m'avancer l'argent[ avant le {date}] ? Le détail est ici : {lien}"),
     "rappel": ("paiement", "Paiement : relancer",
                "Salut {prenom}, petit rappel : il me manque ton avance de {montant} pour passer la commande. {lien}"),

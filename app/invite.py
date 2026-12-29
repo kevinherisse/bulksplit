@@ -191,6 +191,6 @@ def share_text(c) -> str:
     pickup = f" Retrait prévu le {core.fr(c['pickup'])}." if c["pickup"] else ""
     return {
         "ouverte": f"Salut ! Les commandes sont ouvertes{until} : {c['name']}. Choisis ce que tu veux ici : {link}",
-        "ajustement": f"On complète les caisses{until} ! Regarde ce qui manque et ajuste ta part : {link}",
-        "paiement": f"Les caisses sont complètes ! Regarde ta part et avance l'argent à {config.ORGANIZER} : {config.BASE_URL}",
+        "ajustement": f"On complète les lots{until} ! Regarde ce qui manque et ajuste ta part : {link}",
+        "paiement": f"Les lots sont complets ! Regarde ta part et avance l'argent à {config.ORGANIZER} : {config.BASE_URL}",
         "commandee": f"La commande est passée !{pickup} Le détail de ta part : {config.BASE_URL}"}[c["phase"]]

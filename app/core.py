@@ -136,6 +136,15 @@ def progress(n: int, goal: int, p) -> str:
     return f"{a}/{b} {ub}" if ua == ub or not n else f"{a} {ua}/{b} {ub}"
 
 
+def lots(p) -> str:
+    """Tailles des lots : « Lots de 2, 6 ou 9 kg », « Lot de 900 g »."""
+    sizes = [measure(k * p["base"] // p["step"], p) for k, _ in p["formats"]]
+    same = len({u for _, u in sizes}) == 1
+    words = [n if same and i < len(sizes) - 1 else f"{n} {u}" for i, (n, u) in enumerate(sizes)]
+    text = " ou ".join(filter(None, [", ".join(words[:-1]), words[-1]]))
+    return f"{'Lot' if len(words) == 1 else 'Lots'} de {text}"
+
+
 def parse_step(unit: str, number: str, sub: str, weight: str) -> tuple[int, int, str]:
     """Le pas tel que saisi : « 150 », « g », pour un lot de « 600 » g. Vide = une unité entière."""
     number, weight = (re.sub(r"\s", "", x).replace(",", ".") for x in (number, weight))
@@ -229,7 +238,7 @@ def change_qty(user_id: int, product_id: int, delta: int) -> None:
         if not concerned(con, p["audience_id"], p["campaign_id"], user_id):
             raise Refus("Cette commande ne t'est pas ouverte.")
         if p["locked"]:
-            raise Refus(f"{p['name']} : caisse déjà complète, ta quantité n'a pas changé.")
+            raise Refus(f"{p['name']} : lot déjà complet, ta quantité n'a pas changé.")
         row = con.execute("SELECT qty FROM orders WHERE user_id=? AND product_id=?",
                           (user_id, product_id)).fetchone()
         qty = (row["qty"] if row else 0) + delta
@@ -282,17 +291,17 @@ def _product_fields(name: str, unit: str, sizes: dict[int, int], step: tuple = W
     if not name or not unit:
         raise Refus("Il faut un nom et une unité.")
     if not 1 <= len(sizes) <= 8 or not all(1 <= k <= 1000 for k in sizes):
-        raise Refus("Il faut entre 1 et 8 formats de caisse, avec leur prix.")
+        raise Refus("Il faut entre 1 et 8 tailles de lot, avec leur prix.")
     part, base, sub = step
     common = math.gcd(*(k * base for k in sizes))
     if common % part:
         near = [max((d for d in range(1, min(part, common) + 1) if common % d == 0)),
                 min((d for d in range(part, common + 1) if common % d == 0), default=0)]
         say = [amount(1, {"step": d, "base": base, "sub": sub, "unit": unit}) for d in near if d]
-        raise Refus(f"Avec une part de {amount(1, {'step': part, 'base': base, 'sub': sub, 'unit': unit})}, les caisses"
+        raise Refus(f"Avec une part de {amount(1, {'step': part, 'base': base, 'sub': sub, 'unit': unit})}, les lots"
                     f" ne tombent pas juste. Essaie {' ou '.join(say)}.")
     if max(sizes) * base // part > 1000:
-        raise Refus("Cette part est trop petite pour la taille des caisses.")
+        raise Refus("Cette part est trop petite pour la taille des lots.")
     return name, unit, part, base, sub
 
 
@@ -303,7 +312,7 @@ def parse_formats(sizes: list[str], prices: list[str]) -> dict[int, int]:
         if not size and not price:
             continue                                   # ligne laissée vide
         if not re.fullmatch(r"\d{1,4}", size):
-            raise Refus("La taille de caisse doit être un nombre entier.")
+            raise Refus("La taille du lot doit être un nombre entier.")
         if int(size) in out:
             raise Refus(f"Le format {size} est indiqué deux fois.")
         out[int(size)] = parse_price(price)
@@ -368,7 +377,7 @@ def edit_product(pid: int, name: str, unit: str, sizes: dict[int, int], emoji: s
         if p["phase"] not in ("ouverte", "ajustement"):
             raise Refus("Les paiements sont ouverts : le prix ne peut plus changer.")
         if p["phase"] == "ajustement" and set(sizes) != set(formats(con, pid)):
-            raise Refus("Les tailles de caisse ne changent plus pendant l'ajustement.")
+            raise Refus("Les tailles de lot ne changent plus pendant l'ajustement.")
         if part * p["base"] != p["step"] * base:
             if p["phase"] == "ajustement":
                 raise Refus("Le pas ne change plus pendant l'ajustement.")
@@ -535,7 +544,7 @@ def move_phase(cid: int, frm: str, step: int) -> None:
         if to == "paiement":
             bad = [p["name"] for p, t in products if not fill(crates(con, p["id"]), t)["ok"]]
             if bad:
-                raise Refus("Caisses incomplètes : " + ", ".join(bad) + ".")
+                raise Refus("Lots incomplets : " + ", ".join(bad) + ".")
         if to == "commandee":  # on ne commande que si tout le monde a payé
             due = [s["name"] for s in shares(con, cid) if not s["method"]]
             if due:
@@ -648,31 +657,10 @@ def pay_link(cents: int, ref: str) -> str:
             .replace("{reference}", quote(ref, safe="")))
 
 
-def crate_icon() -> dict:
-    with db.read() as con:
-        r = con.execute("SELECT emoji, tag FROM crate_icon").fetchone()
-    return {"emoji": r["emoji"], "tag": r["tag"]} if r else {"emoji": "", "tag": ""}
-
-
-def set_crate_icon(emoji: str = "", image: bytes | None = None) -> None:
-    """Image, sinon emoji, sinon retour à la caisse en bois."""
-    try:
-        emoji, _ = look.check(emoji, "#000000")
-    except look.BadLook as err:
-        raise Refus(str(err)) from None
-    with db.write() as con:
-        con.execute("DELETE FROM crate_icon")
-        if image:
-            con.execute("INSERT INTO crate_icon VALUES(1,'',?,?)",
-                        (image, hashlib.sha256(image).hexdigest()[:12]))
-        elif emoji:
-            con.execute("INSERT INTO crate_icon(id,emoji) VALUES(1,?)", (emoji,))
-
-
 def picture(size: int, total: int, mine: int) -> dict:
-    """Dessin : une boîte par caisse pleine (du plus grand format), puis la caisse en cours.
+    """Dessin : une pile de ronds par lot complet (de la plus grande taille), puis le lot en cours.
 
-    Mes unités sont montrées d'abord dans la caisse en cours, là où l'on peut encore agir.
+    Mes unités sont montrées d'abord dans le lot en cours, là où l'on peut encore agir.
     """
     n, rest = divmod(total, size)
     return {"size": size, "full": n, "rest": rest, "rest_mine": min(mine, rest)}
