@@ -683,7 +683,7 @@ def a_privacy_text(request: Request, text: str = Form(""), action: str = Form(""
 
 
 def user_fields(con, uid: int, name: str, phone: str, email: str, by_link: bool = False,
-                is_admin: bool = False) -> tuple:
+                is_admin: bool = False, phone_ok: bool = False) -> tuple:
     """Vérifie les coordonnées selon les moyens d'envoi autorisés."""
     if not name.strip():
         raise Refus("Il faut un prénom.")
@@ -694,7 +694,8 @@ def user_fields(con, uid: int, name: str, phone: str, email: str, by_link: bool 
         return name.strip()[:40], None, ""             # entre avec un lien, sans contact
     if mode == "sms" and not phone:
         raise Refus("Il faut un numéro de téléphone.")
-    if mode == "email" and not email and (is_admin or not phone or not channels.by_phone()):
+    if mode == "email" and not email and (
+            is_admin or not phone or not (channels.by_phone() or phone_ok)):
         raise Refus("Il faut une adresse e-mail.")
     if not phone and not email:
         raise Refus("Il faut un numéro ou une adresse e-mail.")
@@ -718,10 +719,10 @@ def edit_user(uid: int, name: str, phone: str, is_admin: bool, by: int, email: s
             raise Refus("Utilisateur introuvable.")
         # Un champ masqué par le mode d'envoi garde sa valeur.
         mode = channels.mode()
-        phone = old["phone"] or "" if mode == "email" and not channels.by_phone() else phone
         email = old["email"] if mode == "sms" or email is None else email
         by_link = not old["phone"] and not old["email"] and not is_admin
-        name, phone, email = user_fields(con, uid, name, phone, email, by_link, is_admin or uid == by)
+        name, phone, email = user_fields(con, uid, name, phone, email, by_link, is_admin or uid == by,
+                                         phone_ok=not old["email"])
         # On ne peut pas perdre ses propres droits par erreur.
         con.execute("UPDATE users SET name=?, phone=?, email=?, is_admin=? WHERE id=?",
                     (name, phone, email, int(is_admin or uid == by), uid))

@@ -1102,6 +1102,26 @@ def test_iphone_shortcut(base, monkeypatch):
         assert phone.post("/api/sms", json={}, headers={"Authorization": bearer}).status_code == 401
 
 
+def test_add_own_number_before_the_key(base, monkeypatch):
+    """Sans clé, en mode e-mail : le champ est là, et le numéro est gardé."""
+    monkeypatch.setattr(config, "MAIL_MODE", "console")
+    with db.write() as con:
+        con.execute("UPDATE users SET phone=NULL, email='u'||id||'@exemple.fr'")
+        con.execute("UPDATE users SET is_admin=1, name='Kévin' WHERE id=1")
+    channels.set_mode("email")
+    audience.save(0, "Famille", [], "Léa 0611223344")
+    lea = q("SELECT id FROM users WHERE name='Léa'")
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, auth.open_session(1))
+        assert 'id="up1"' in web.get("/admin/utilisateurs").text
+        r = web.post("/admin/utilisateur", data={"uid": 1, "name": "Kévin", "phone": "06 11 22 33 55",
+                                                 "email": "u1@exemple.fr", "is_admin": "1"})
+        assert r.status_code == 200 and "+33611223355" in r.text
+        audience.save(1, "Famille", [lea], "Kévin 0611223355")                # même numéro : reconnu
+        assert q("SELECT COUNT(*) FROM audience_members") == 2
+        assert web.post("/admin/utilisateur", data={"uid": lea, "name": "Léa B", "phone": "0611223344"}).status_code == 200
+
+
 def test_iphone_numbers_without_email(base, monkeypatch):
     monkeypatch.setattr(config, "MAIL_MODE", "console")
     boss = q("SELECT id FROM users WHERE is_admin=1") if q("SELECT COUNT(*) FROM users WHERE is_admin=1") else 1
