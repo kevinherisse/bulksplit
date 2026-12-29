@@ -465,6 +465,23 @@ def test_transfer_qr_code(base, monkeypatch):
             assert 'class="qr"' not in web.get("/").text
 
 
+def test_wero_qr_code_replaces_transfer(base, monkeypatch):
+    link = "https://share.wero-wallet.eu/p/1/c/abcDEF123"
+    copied = "https://start.wero-wallet.eu/?wero-uc=share&wero-url=https%3A%2F%2Fshare.wero-wallet.eu%2Fp%2F1%2Fc%2FabcDEF123"
+    for value, expected in ((link, link), (copied, link), ("", ""), ("https://pirate.example/p/1/c/x", ""),
+                            ("https://start.wero-wallet.eu/?wero-url=https%3A%2F%2Fpirate.example%2Fp%2Fx", "")):
+        monkeypatch.setattr(config, "WERO_LINK", value)
+        assert virement.wero() == expected
+    monkeypatch.setattr(config, "WERO_LINK", link)
+    take(1, 9)
+    core.move_phase(1, "ouverte", 1)
+    core.move_phase(1, "ajustement", 1)
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, auth.open_session(1))
+        html = web.get("/").text
+        assert '<div class="qr"><svg' in html and "Avec Wero" in html
+
+
 def test_undo_only_by_author_and_in_time(base, monkeypatch):
     take(1, 8)
     core.move_phase(1, "ouverte", 1)

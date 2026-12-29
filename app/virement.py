@@ -1,5 +1,6 @@
-"""QR code de virement européen (norme EPC069-12, dit GiroCode), créé ici sans aucun service extérieur."""
+"""QR codes de paiement, créés ici sans aucun service extérieur : Wero, ou virement européen (EPC069-12, GiroCode)."""
 import re
+from urllib.parse import parse_qs, urlsplit
 
 import segno
 from markupsafe import Markup
@@ -24,10 +25,17 @@ def payload(cents: int, ref: str) -> str:
                       "", "", ref[:140]))
 
 
+def wero() -> str:
+    """Lien Wero personnel, sans la page « choisis ta banque » qui l'entoure quand on le copie d'un navigateur."""
+    link = config.WERO_LINK
+    link = parse_qs(urlsplit(link).query).get("wero-url", [link])[0]
+    return link if re.fullmatch(r"https://share\.(wero-wallet|weropay)\.eu/p/[\w/-]+", link) else ""
+
+
 def qr(cents: int, ref: str) -> str:
-    text = payload(cents, ref)
+    text = wero() or payload(cents, ref)
     if not text:
         return ""
     code = segno.make(text, error="m", encoding="utf-8", eci=False, micro=False, boost_error=False)
     return Markup(code.svg_inline(scale=4, border=4, dark="#000", light="#fff", omitsize=True,
-                                  title="QR code de virement"))
+                                  title="QR code de paiement"))

@@ -102,6 +102,9 @@ variables `SMTP_*`. Sans cela, le code s'affiche dans les journaux.
 Avec `IBAN` et `IBAN_HOLDER`, la page affiche aussi, sur ordinateur, un QR code de virement européen (EPC, dit
 GiroCode) : l'appli de la banque remplit le virement, si elle sait le lire. Le site le crée lui-même.
 
+Peu de banques françaises lisent ce format. `WERO_LINK` le remplace par ton QR code Wero : scanne celui de ton appli
+avec l'appareil photo d'un autre téléphone et copie l'adresse. Le montant reste à saisir.
+
 ## Développer
 
 ```sh

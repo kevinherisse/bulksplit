@@ -36,5 +36,7 @@ PAY_MESSAGE = env("PAY_MESSAGE") or "Merci de faire l'avance à {nom} pour qu'il
 PAY_NAME = env("PAY_NAME", "Lydia")
 PAY_NOTE = env("PAY_NOTE")
 WERO_PHONE = env("WERO_PHONE")
+# Adresse contenue dans ton QR code Wero personnel : remplace le QR code de virement.
+WERO_LINK = env("WERO_LINK")
 IBAN = env("IBAN")
 IBAN_HOLDER = env("IBAN_HOLDER")

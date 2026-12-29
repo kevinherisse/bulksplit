@@ -84,7 +84,7 @@
         {% if config.WERO_PHONE %}<div><dt>Numéro pour Wero (dans l'appli de ta banque)</dt><dd>{{ config.WERO_PHONE }}</dd><button type="button" class="btn" data-variant="outline" data-size="sm" data-copy="{{ config.WERO_PHONE }}">Copier</button></div>{% endif %}
         <div><dt>Référence à indiquer</dt><dd>{{ mine.reference }}</dd><button type="button" class="btn" data-variant="outline" data-size="sm" data-copy="{{ mine.reference }}">Copier</button></div>
       </dl>
-      {% set code = qr(mine.total, mine.reference) %}{% if code %}<div class="qr">{{ code }}<p class="muted">Si ta banque le permet, scanne ce QR code avec son appli : le virement est déjà rempli. Vérifie le nom et le montant avant de valider.</p></div>{% endif %}
+      {% set code = qr(mine.total, mine.reference) %}{% if code %}<div class="qr">{{ code }}<p class="muted">{% if wero() %}<strong>Avec Wero</strong> : dans l'appli de ta banque, ouvre Wero et scanne ce QR code. Saisis <strong>{{ mine.total|euros }}</strong> si le montant n'est pas rempli, et vérifie le nom avant de valider.{% else %}Si ta banque le permet, scanne ce QR code avec son appli : le virement est déjà rempli. Vérifie le nom et le montant avant de valider.{% endif %}</p></div>{% endif %}
       <p class="muted">En espèces, donne {{ mine.total|euros }} à {{ config.ORGANIZER }}.</p></details>{% endif %}
       <form method="post" action="/paye"><input type="hidden" name="cid" value="{{ c.id }}"><button class="btn" data-variant="secondary" name="paid" value="1">C'est fait, j'ai avancé l'argent</button></form>
       </div>{% endif %}
