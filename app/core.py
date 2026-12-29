@@ -4,6 +4,7 @@ import re
 import time
 import unicodedata
 from datetime import date, datetime
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from . import config, db, look
@@ -529,9 +530,17 @@ def announce(uid: int, cid: int, paid: bool) -> None:
             con.execute("INSERT INTO announcements VALUES(?,?)", (cid, uid))
 
 
+def pay_filled(cents: int) -> bool:
+    """Le lien contient déjà le montant. Lydia compte en centimes, de 1 à 1000 €."""
+    return "{montant}" in config.PAY_URL or "{centimes}" in config.PAY_URL and 100 <= cents <= 100_000
+
+
 def pay_link(cents: int, ref: str) -> str:
-    return (config.PAY_URL.replace("{montant}", f"{cents // 100}.{cents % 100:02d}")
-            .replace("{reference}", ref))
+    url = config.PAY_URL
+    if not pay_filled(cents):           # hors limites, Lydia bloquerait un montant vide : la personne le saisit
+        url = re.sub(r"&\w+=\{centimes\}", "", url)
+    return (url.replace("{montant}", f"{cents // 100}.{cents % 100:02d}").replace("{centimes}", str(cents))
+            .replace("{reference}", quote(ref, safe="")))
 
 
 def crate_icon() -> dict:

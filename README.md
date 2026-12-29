@@ -96,8 +96,9 @@ variables `SMTP_*`. Sans cela, le code s'affiche dans les journaux.
 
 ### Paiement
 
-`PAY_URL` ajoute un bouton vers ta page de paiement. Si l'adresse contient `{montant}` ou
-`{reference}`, ils sont remplis pour chacun. `IBAN` et `WERO_PHONE` ajoutent ces moyens.
+`PAY_URL` ajoute un bouton vers ta page de paiement. Si l'adresse contient `{montant}` (25.00),
+`{centimes}` (2500) ou `{reference}`, ils sont remplis pour chacun. Pour une page Lydia, ajoute à ton lien
+`&hide_lydia=1&a={centimes}&d={reference}` : le montant est fixé, il reste à choisir le virement bancaire. `IBAN` et `WERO_PHONE` ajoutent ces moyens.
 
 Avec `IBAN` et `IBAN_HOLDER`, la page affiche aussi, sur ordinateur, un QR code de virement européen (EPC, dit
 GiroCode) : l'appli de la banque remplit le virement, si elle sait le lire. Le site le crée lui-même.

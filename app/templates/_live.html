@@ -73,7 +73,7 @@
       <p class="ask">{{ config.PAY_MESSAGE|replace('{nom}', config.ORGANIZER) }}</p>
       {% if config.PAY_URL %}
         <a class="btn" data-size="lg" href="{{ pay_link(mine.total, mine.reference) }}" target="_blank" rel="noopener" data-copy-ref="{{ mine.reference }}">Avancer {{ mine.total|euros }} à {{ config.ORGANIZER }}</a>
-        <p class="muted">{% if '{montant}' in config.PAY_URL %}Le bouton ouvre {{ config.PAY_NAME }}, le montant est déjà rempli.{% else %}Sur {{ config.PAY_NAME }}, saisis <strong>{{ mine.total|euros }}</strong> et colle le motif <strong>{{ mine.reference }}</strong> : il est copié quand tu appuies.{% endif %}{% if config.PAY_NOTE %} {{ config.PAY_NOTE }}{% endif %}</p>
+        <p class="muted">{% if pay_filled(mine.total) %}Le bouton ouvre {{ config.PAY_NAME }}, le montant est déjà rempli.{% else %}Sur {{ config.PAY_NAME }}, saisis <strong>{{ mine.total|euros }}</strong> et colle le motif <strong>{{ mine.reference }}</strong> : il est copié quand tu appuies.{% endif %}{% if config.PAY_NOTE %} {{ config.PAY_NOTE }}{% endif %}</p>
       {% endif %}
       {% if config.IBAN or config.WERO_PHONE or not config.PAY_URL %}
       <details class="other" id="autres" {% if not config.PAY_URL %}open{% endif %}><summary class="btn" data-variant="outline">{{ 'Virement ou espèces' if not config.WERO_PHONE else 'Virement, Wero ou espèces' }}</summary>

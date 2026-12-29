@@ -59,7 +59,7 @@ def jour(iso: str) -> str:
 tpl.env.filters |= {"euros": euros, "jour": jour,
                     "iban": lambda s: " ".join(re.findall(".{1,4}", s.replace(" ", "")))}
 tpl.env.globals |= {"PHASES": core.PHASES, "LABELS": core.LABELS, "WINDOWS": core.WINDOWS,
-                    "window": core.window, "pay_link": core.pay_link, "qr": virement.qr, "wero": virement.wero, "closed_reason": core.closed_reason, "config": config,
+                    "window": core.window, "pay_link": core.pay_link, "pay_filled": core.pay_filled, "qr": virement.qr, "wero": virement.wero, "closed_reason": core.closed_reason, "config": config,
                     "waiting": invite.waiting}
 
 

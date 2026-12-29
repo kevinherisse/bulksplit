@@ -26,7 +26,7 @@ MAIL_FROM = env("MAIL_FROM") or SMTP_USER
 RETENTION_MONTHS = int(env("RETENTION_MONTHS") or "12")
 PRIVACY_CONTACT = env("PRIVACY_CONTACT")
 
-# Lien de paiement (Page Lydia, PayPal.me...). {montant} et {reference} sont remplacés s'ils y figurent.
+# Lien de paiement (Page Lydia, PayPal.me...). {montant}, {centimes} et {reference} sont remplacés s'ils y figurent.
 PAY_URL = env("PAY_URL")
 if PAY_URL and not PAY_URL.startswith("https://"):
     raise SystemExit("PAY_URL doit commencer par https://")
