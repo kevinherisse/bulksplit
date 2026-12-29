@@ -82,7 +82,8 @@
       <dl class="pay">
         <div><dt>Montant</dt><dd>{{ mine.total|euros }}</dd><button type="button" class="btn" data-variant="outline" data-size="sm" data-copy="{{ mine.total|euros|replace(' €','') }}">Copier</button></div>
         {% if config.IBAN %}<div><dt>Bénéficiaire</dt><dd>{{ config.IBAN_HOLDER }}</dd><button type="button" class="btn" data-variant="outline" data-size="sm" data-copy="{{ config.IBAN_HOLDER }}">Copier</button></div>
-        <div><dt>IBAN</dt><dd>{{ config.IBAN|iban }}</dd><button type="button" class="btn" data-variant="outline" data-size="sm" data-copy="{{ config.IBAN|replace(' ','') }}">Copier</button></div>{% endif %}
+        <div><dt>IBAN</dt><dd>{{ config.IBAN|iban }}</dd><button type="button" class="btn" data-variant="outline" data-size="sm" data-copy="{{ config.IBAN|replace(' ','') }}">Copier</button></div>
+        {% if config.BIC %}<div><dt>BIC (si ta banque le demande)</dt><dd>{{ config.BIC }}</dd><button type="button" class="btn" data-variant="outline" data-size="sm" data-copy="{{ config.BIC }}">Copier</button></div>{% endif %}{% endif %}
         {% if config.WERO_PHONE %}<div><dt>Numéro pour Wero (dans l'appli de ta banque)</dt><dd>{{ config.WERO_PHONE }}</dd><button type="button" class="btn" data-variant="outline" data-size="sm" data-copy="{{ config.WERO_PHONE }}">Copier</button></div>{% endif %}
         <div><dt>Référence à indiquer</dt><dd>{{ mine.reference }}</dd><button type="button" class="btn" data-variant="outline" data-size="sm" data-copy="{{ mine.reference }}">Copier</button></div>
       </dl>

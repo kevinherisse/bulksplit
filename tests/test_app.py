@@ -466,7 +466,9 @@ def test_transfer_qr_code(base, monkeypatch):
     core.move_phase(1, "ajustement", 1)
     with TestClient(main.app) as web:
         web.cookies.set(main.COOKIE, auth.open_session(1))
-        assert '<div class="qr"><svg' in web.get("/").text
+        assert '<div class="qr"><svg' in web.get("/").text and "BIC" not in web.get("/").text
+        monkeypatch.setattr(config, "BIC", "TESTFRPPXXX")
+        assert 'data-copy="TESTFRPPXXX"' in web.get("/").text
         for iban, holder in (("FR15 2004 1010 0505 0001 3M02 606", "Zoé"), ("n'importe quoi", "Zoé"), ("", "Zoé"),
                              ("FR14 2004 1010 0505 0001 3M02 606", "")):              # faute de frappe : pas de QR code
             monkeypatch.setattr(config, "IBAN", iban)

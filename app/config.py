@@ -40,3 +40,4 @@ WERO_PHONE = env("WERO_PHONE")
 WERO_LINK = env("WERO_LINK")
 IBAN = env("IBAN")
 IBAN_HOLDER = env("IBAN_HOLDER")
+BIC = env("BIC")                # facultatif : certaines banques le demandent encore
