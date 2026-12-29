@@ -21,38 +21,14 @@
   {% else %}<h2>Tout tombe juste, bravo !</h2><p>Il n'y a plus rien à compléter.</p>{% endif %}
 </section>{% endif %}
 {% if c.phase in ('ouverte','ajustement') %}
-<div class="products">
-{% for p in products %}
-  <article id="produit-{{ p.id }}" class="card product {% if p.locked %}locked{% endif %}" data-size="sm" style="--fruit:{{ p.color }}">
-    <header>{% include "_thumb.html" %}<div><h2>{{ p.name }}</h2><p class="price"><strong>{{ p.unit_price|euros }} / {{ p.unit }}</strong>{% if p.formats|length > 1 %} au maximum{% endif %}</p>{% if (p.formats|last)[0] > 1 %}<p>{{ 'Caisses' if p.formats|length > 1 else 'Caisse' }} de {% for k, v in p.formats %}{{ k }}{{ '' if loop.last else ' ou ' if loop.revindex0 == 1 else ', ' }}{% endfor %} {{ p.unit }}</p>{% endif %}</div></header>
-    <section>
-      <div class="crates" role="img" aria-label="{{ p.total }} sur {{ p.target }} {{ p.unit }}, dont {{ p.mine }} pour toi">
-        {% if p.full %}<span class="boxes">{% for _ in range(p.full) %}{% include "_crate.html" %}{% endfor %}</span>{% endif %}
-        {% if p.rest or not p.full %}{% if p.size <= 60 %}<div class="crate">
-          {%- for i in range(p.size) %}<i class="{{ 'me' if i < p.rest_mine else 'in' if i < p.rest else '' }}"></i>{% endfor -%}
-        </div>{% else %}<progress max="{{ p.size }}" value="{{ p.rest }}">{{ p.rest }}</progress>{% endif %}{% endif %}
-      </div>
-      <p class="count"><strong>{{ p.total }}/{{ p.target }} {{ p.unit }}</strong>
-        {% if p.locked %}<span class="badge ok">complet</span>
-        {% elif p.total and p.ok %}<span class="badge" data-variant="secondary">compte rond</span>
-        {% elif c.phase == 'ajustement' and p.total %}<span>il manque {{ p.missing }} {{ p.unit }}{% if p.excess < p.total %}, ou {{ p.excess }} de trop{% endif %}</span>{% endif %}</p>
-      {% if p.total and p.ok %}<p class="plan">{% for k, n in p.crates %}{{ n }} × {{ k }} {{ p.unit }}{{ ' + ' if not loop.last }}{% endfor %} = {{ p.cost|euros }}{% if not p.locked and c.phase == 'ajustement' %}. Vous pouvez encore ajuster.{% endif %}</p>{% endif %}
-    </section>
-    {% if p.undo %}<form method="post" action="/annuler" class="undo"><input type="hidden" name="product" value="{{ p.id }}">
-      <span>Caisse complétée !</span><button class="btn" data-variant="outline" data-size="sm">Annuler</button></form>{% endif %}
-    <footer>
-      <span>Ta part</span>
-      {% if p.locked or closed %}<strong class="qty">{{ p.mine }} {{ p.unit }}</strong>
-      {% else %}
-      <form method="post" action="/ajuster" class="stepper"><input type="hidden" name="product" value="{{ p.id }}">
-        <button class="btn" data-variant="outline" name="delta" value="-1" aria-label="Retirer 1 {{ p.unit }} de {{ p.name }}" {% if not p.mine %}disabled{% endif %}>−</button>
-        <strong class="qty">{{ p.mine }} {{ p.unit }}</strong>
-        <button class="btn" name="delta" value="1" aria-label="Ajouter 1 {{ p.unit }} de {{ p.name }}">+</button>
-      </form>{% endif %}
-    </footer>
-  </article>
+{% set crates, singles = [], [] %}
+{% for p in products %}{% set _ = (crates if p.formats|map('first')|min > 1 else singles).append(p) %}{% endfor %}
+{% for title, text, group in [('À partager', 'On remplit les caisses à plusieurs.', crates), ("À l'unité", 'Pas de caisse à remplir, prends ce que tu veux.', singles)] if group %}
+<section class="part">
+  {% if crates and singles %}<header><h2>{{ title }}</h2><p>{{ text }}</p></header>{% endif %}
+  <div class="shelf">{% for p in group %}{% include "_product.html" %}{% endfor %}</div>
+</section>
 {% else %}<p class="muted">Les produits arrivent bientôt.</p>{% endfor %}
-</div>
 {% endif %}
 
 {% if mine %}

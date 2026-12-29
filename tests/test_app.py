@@ -463,9 +463,14 @@ def test_displayed_price_is_a_ceiling(base):
     with TestClient(main.app) as web:
         web.cookies.set(main.COOKIE, auth.open_session(1))
         html = web.get("/").text
-        assert "4,50 € / kg</strong> au maximum" in html and "Caisses de 2, 6 ou 9 kg" in html
-        assert "8,00 € / paquet</strong> au maximum" in html and "7,00 € / pot</strong></p></div>" in html
-        assert "2,78 € / kg</strong></p><p>Caisse de 9 kg" in html
+        assert "4,50 € / kg</strong> <span>au maximum" in html and "Caisses de 2, 6 ou 9 kg" in html
+        assert "8,00 € / paquet</strong> <span>au maximum" in html and "7,00 € / pot</strong></p>" in html
+        assert "2,78 € / kg</strong></p>" in html and "Caisse de 9 kg" in html
+        # Les caisses à remplir ensemble d'abord, ce qui se prend à l'unité ensuite, sans dessin de caisse.
+        crates, singles = html.split("À l&#39;unité</h2>")
+        assert "À partager</h2>" in crates and "Citrons" in crates and "Olives" not in crates
+        assert "Olives" in singles and "Pots" in singles and 'class="crate"' not in singles
+        assert "Retirer 1 pot" not in singles and "Ajouter 1 pot" in singles        # rien à retirer à zéro
     for sizes in ({2: 900, 6: 2300, 9: 2800}, {1: 800, 4: 1800}, {5: 1800, 10: 3200}, {9: 2400}, {2: 1800, 6: 5200, 10: 7800}):
         for total in range(1, 80):
             assert core.fill(sizes, total)["cost"] <= core.unit_price(sizes) * total
