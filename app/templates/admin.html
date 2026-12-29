@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Gérer{% endblock %}
 {% block main %}
-<nav class="tabs" aria-label="Administration">{% for k, url in TABS.items() %}<a href="{{ url }}" {% if k == tab or (tab == 'retrait' and k == 'campagne') or (tab == 'donnees' and k == 'utilisateurs') or (tab == 'iphone' and k == 'sms') %}aria-current="page"{% endif %}>{{ 'SMS' if k == 'sms' else k|capitalize }}{% if k == 'utilisateurs' and waiting() %} <span class="badge">{{ waiting()|length }}</span>{% endif %}</a>{% endfor %}</nav>
+<nav class="tabs" aria-label="Administration">{% for k, url in TABS.items() %}<a href="{{ url }}" {% if k == tab or (tab in ('retrait', 'envoyer') and k == 'campagne') or (tab == 'donnees' and k == 'utilisateurs') or (tab == 'iphone' and k == 'sms') %}aria-current="page"{% endif %}>{{ 'SMS' if k == 'sms' else k|capitalize }}{% if k == 'utilisateurs' and waiting() %} <span class="badge">{{ waiting()|length }}</span>{% endif %}</a>{% endfor %}</nav>
 {% if error %}<div class="alert notice" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div>{% endif %}
 {% if done %}<div class="alert notice" role="status"><strong>{{ done }}</strong></div>{% endif %}
 {% block panel %}{% endblock %}

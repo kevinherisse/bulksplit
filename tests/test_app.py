@@ -836,7 +836,7 @@ def test_iphone_shortcut(base, monkeypatch):
     with TestClient(main.app) as boss, TestClient(main.app) as phone:
         boss.cookies.set(main.COOKIE, auth.open_session(q("SELECT id FROM users WHERE is_admin=1")))
         assert phone.post("/api/sms", json={}).status_code == 401              # pas encore de clé
-        assert "Configurer" in boss.get("/admin").text
+        assert "Écrire à 2 personnes" in boss.get("/admin").text
         main.edit_user(q("SELECT id FROM users WHERE is_admin=1"), "Chef", "0600000000", True, 1, "chef@exemple.fr")
         boss.cookies.set(main.COOKIE, admin_session())
         page = boss.post("/admin/iphone/cle", data={"action": "new"}).text
@@ -914,21 +914,38 @@ def test_one_key_per_admin_and_install(base):
         a, b = key(web), key(other)
         assert iphone.owner(a)["id"] == ids[1] and iphone.owner(b)["name"] == "Bis"           # chacun la sienne
         assert "active aussi pour : Bis" in web.get("/admin/iphone").text
-        assert web.get("/admin/iphone/raccourci").status_code == 404 and "pas encore" in web.post(
-            "/admin/iphone/cle", data={"action": "new"}).text
-        assert iphone.owner(a) is None and iphone.owner(b)                                    # remplacée, sans toucher l'autre
-        for bad in (b"<?xml version", b"", b"AEA1" + b"x" * iphone.MAX_FILE):
-            assert web.post("/admin/iphone/raccourci", files={"file": ("a.shortcut", bad)}).status_code == 409
-        assert member.post("/admin/iphone/raccourci", files={"file": ("a", b"AEA1x")}, follow_redirects=False).status_code == 303
-        assert iphone.file() is None                                                          # réservé aux admins
-        web.post("/admin/iphone/raccourci", files={"file": ("a.shortcut", b"AEA1signed")})
         assert "Installer le raccourci" in web.post("/admin/iphone/cle", data={"action": "new"}).text
+        assert iphone.owner(a) is None and iphone.owner(b)                                    # remplacée, sans toucher l'autre
         got = web.get("/admin/iphone/raccourci")
-        assert got.content == b"AEA1signed" and "attachment" in got.headers["content-disposition"]
+        assert got.content.startswith(b"AEA1") and "attachment" in got.headers["content-disposition"]
         assert member.get("/admin/iphone/raccourci", follow_redirects=False).status_code == 303
         main.edit_user(ids[0], "Bis", "0611223344", False, ids[1])
         main.edit_user(ids[0], "Bis", "0611223344", True, ids[1], "bis@exemple.fr")
         assert iphone.owner(b) is None                                                        # retiré puis remis : nouvelle clé
+
+
+def test_write_one_by_one(base):
+    audience.save(0, "Famille", [1, 2])
+    core.edit_campaign(1, "Test", {}, audience=1)
+    with TestClient(main.app) as web, TestClient(main.app) as member:
+        web.cookies.set(main.COOKIE, admin_session())
+        member.cookies.set(main.COOKIE, auth.open_session(1))
+        html = web.get("/admin/envoyer?kind=ouverte", headers={"user-agent": "Android"}).text
+        assert "sms:+33600000101?body=Salut%20Ami1" in html and "Ami3" not in html and "%2Facces%2F" in html
+        assert "sms:+33600000101&amp;body=" in web.get("/admin/envoyer?kind=ouverte", headers={"user-agent": "iPhone"}).text
+        for other in ("", "paiement", "x"):
+            assert "rien à envoyer" in web.get(f"/admin/envoyer?kind={other}").text
+        assert member.get("/admin/envoyer?kind=ouverte", follow_redirects=False).status_code == 303
+        assert member.post("/admin/envoye", data={"ref": "1-ouverte-1"}, follow_redirects=False).status_code == 303
+        assert web.post("/admin/envoye", data={"ref": "1-ouverte-1"}).json() == {"ok": True}
+        assert "Ami1" not in web.get("/admin/envoyer?kind=ouverte").text.split("envois")[1]
+        web.post("/admin/envoye", data={"ref": "1-ouverte-1", "annuler": "1"})
+        assert "Ami1" in web.get("/admin/envoyer?kind=ouverte").text
+        assert web.post("/admin/envoye", data={"ref": "n'importe quoi"}).status_code == 409
+        with db.write() as con:
+            con.execute("DELETE FROM products")
+            con.execute("DELETE FROM campaigns")
+        assert "rien à envoyer" in web.get("/admin/envoyer?kind=ouverte").text
 
 
 def test_returning_member_stays_connected(base):

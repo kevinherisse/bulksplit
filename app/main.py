@@ -3,10 +3,10 @@ import re
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -710,7 +710,7 @@ def render_iphone(request, user, status=200, draft=("", ""), **kw):
     kinds = [{"key": k, "title": title, "text": draft[1] if draft[0] == k else iphone.text(k),
               "custom": iphone.text(k) != text} for k, (_, title, text) in iphone.KINDS.items()]
     return render_admin(request, user, "iphone", status=status, kinds=kinds, vars=iphone.VARS,
-                        holders=iphone.holders(), has_file=iphone.file() is not None, api=f"{config.BASE_URL}/api/sms", test=iphone.TEST, **kw)
+                        holders=iphone.holders(), api=f"{config.BASE_URL}/api/sms", test=iphone.TEST, **kw)
 
 
 @app.get("/admin/iphone", response_class=HTMLResponse)
@@ -728,19 +728,29 @@ def a_iphone_key(request: Request, action: str = Form(""), user=Depends(admin)):
 
 @app.get("/admin/iphone/raccourci")
 def iphone_file(user=Depends(admin)):
-    if not (data := iphone.file()):
-        return PlainTextResponse("Pas encore de raccourci à installer.", 404)
-    return Response(data, media_type="application/octet-stream",
-                    headers={"Content-Disposition": 'attachment; filename="Adelfruite SMS.shortcut"'})
+    """Raccourci signé sur un Mac, sans clé dedans : l'iPhone la demande à l'installation."""
+    return FileResponse(HERE / "raccourci" / "adelfruite.shortcut", media_type="application/octet-stream",
+                        filename="Adelfruite SMS.shortcut")
 
 
-@app.post("/admin/iphone/raccourci")
-def a_iphone_file(request: Request, file: UploadFile | None = File(None), user=Depends(admin)):
+def sms_link(request: Request, number: str, text: str) -> str:
+    apple = re.search(r"iPhone|iPad|Macintosh", request.headers.get("user-agent", ""))
+    return f"sms:{number}{'&' if apple else '?'}body={quote(text, safe='')}"
+
+
+@app.get("/admin/envoyer", response_class=HTMLResponse)
+def admin_send(request: Request, kind: str = "", user=Depends(admin)):
+    messages = [{**m, "href": sms_link(request, m["numero"], m["texte"])} for m in iphone.one_by_one(user, kind)]
+    return render_admin(request, user, "envoyer", messages=messages, title=iphone.KINDS.get(kind, ("", "SMS"))[1])
+
+
+@app.post("/admin/envoye")
+def a_sent(ref: str = Form(""), annuler: str = Form(""), user=Depends(admin)):
     try:
-        iphone.save_file(file.file.read(iphone.MAX_FILE + 1) if file else b"")
+        iphone.unsent(ref) if annuler else iphone.sent(ref)
     except Refus as e:
-        return render_iphone(request, user, 409, error=str(e))
-    return RedirectResponse("/admin/iphone", 303)
+        return JSONResponse({"erreur": str(e)}, 409)
+    return {"ok": True}
 
 
 @app.post("/admin/iphone/texte")

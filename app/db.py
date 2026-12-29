@@ -43,8 +43,6 @@ CREATE TABLE IF NOT EXISTS audience_members(
 -- Clé du raccourci, une par admin : seule son empreinte est gardée.
 CREATE TABLE IF NOT EXISTS phone_keys(
   user_id INTEGER PRIMARY KEY REFERENCES users(id), key_hash TEXT NOT NULL UNIQUE);
--- Raccourci signé par Apple, sans clé dedans, proposé à l'installation.
-CREATE TABLE IF NOT EXISTS shortcut_file(id INTEGER PRIMARY KEY CHECK(id = 1), data BLOB NOT NULL);
 -- SMS partis du téléphone d'un organisateur.
 CREATE TABLE IF NOT EXISTS phone_sends(
   campaign_id INTEGER NOT NULL, kind TEXT NOT NULL, user_id INTEGER NOT NULL,
@@ -149,5 +147,6 @@ def init() -> None:
                 " ON k.key='phone_key' AND o.key='phone_owner' JOIN users u ON u.id=CAST(o.value AS INTEGER)")
     con.execute("DELETE FROM settings WHERE key IN ('phone_key','phone_owner')")
     con.execute("COMMIT")
+    con.execute("DROP TABLE IF EXISTS shortcut_file")       # le raccourci est livré avec le site
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_key ON users(key_hash) WHERE key_hash<>''")
     con.close()

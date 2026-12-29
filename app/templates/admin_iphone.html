@@ -1,17 +1,16 @@
 {% extends "admin.html" %}
 {% block panel %}
-<div class="intro"><h1>SMS depuis ton téléphone</h1><p>Un raccourci envoie les messages de ton propre numéro. Chacun reçoit son lien personnel et arrive directement sur sa commande.</p></div>
+<div class="intro"><h1>SMS depuis ton téléphone</h1><p>Les messages partent de ton propre numéro. Chacun reçoit son lien personnel et arrive directement sur sa commande.</p></div>
 {% set mine = user.id in holders %}{% set others = holders.items()|rejectattr(0, 'equalto', user.id)|map(attribute=1)|list %}
-<article class="card"><header><h2>Installer sur ton iPhone</h2><p>{% if key %}Ta clé est prête. Elle ne sera plus affichée : fais ces deux étapes maintenant.{% elif mine %}Ta clé est active. Pour réinstaller le raccourci, crée-en une nouvelle.{% else %}Ouvre cette page sur ton iPhone, puis crée ta clé. Elle est à toi seulement.{% endif %}</p></header><section class="stack">
+<article class="card"><header><h2>Android, ou sans rien installer</h2><p>Aucune clé, aucune appli. Dans « Campagne », touche « Écrire à… » : chaque SMS s'ouvre tout prêt, tu n'as plus qu'à l'envoyer.</p></header><section><a class="btn" data-variant="outline" href="/admin#iphone">Aller à la campagne</a></section></article>
+<article class="card"><header><h2>iPhone : tout envoyer d'un coup</h2><p>{% if key %}Ta clé est prête. Elle ne sera plus affichée : fais ces deux étapes maintenant.{% elif mine %}Ta clé est active. Pour réinstaller le raccourci, crée-en une nouvelle.{% else %}Ouvre cette page sur ton iPhone, puis crée ta clé. Elle est à toi seulement.{% endif %}</p></header><section class="stack">
   {% if key %}<div class="stack newlink"><p><strong>1. Copie ta clé.</strong> Garde-la pour toi : elle donne accès aux numéros et aux liens de tes amis.</p><strong class="url">Bearer {{ key }}</strong><button type="button" class="btn" data-clip="Bearer {{ key }}">Copier ma clé</button></div>
-  {% if has_file %}<div class="stack newlink"><p><strong>2. Installe le raccourci.</strong> Ouvre le fichier téléchargé, touche « Ajouter », puis colle ta clé quand il la demande.</p><a class="btn" href="/admin/iphone/raccourci" download>Installer le raccourci</a></div>
-  {% else %}<p>Le raccourci à installer n'est pas encore sur le site. En attendant, crée-le à la main ci-dessous.</p>{% endif %}
-  <p><strong>{{ 3 if has_file else 2 }}. Essaie « {{ test }} ».</strong> Le SMS part vers ton propre numéro{% if not user.phone %}, à ajouter d'abord dans <a class="link" href="/admin/utilisateurs">Utilisateurs</a>{% endif %}.</p>{% endif %}
+  <div class="stack newlink"><p><strong>2. Installe le raccourci.</strong> Ouvre le fichier téléchargé, touche « Ajouter », puis colle ta clé quand il la demande.</p><a class="btn" href="/admin/iphone/raccourci" download>Installer le raccourci</a></div>
+  <p><strong>3. Essaie « {{ test }} ».</strong> Le SMS part vers ton propre numéro{% if not user.phone %}, à ajouter d'abord dans <a class="link" href="/admin/utilisateurs">Utilisateurs</a>{% endif %}.</p>{% endif %}
   <form method="post" action="/admin/iphone/cle" class="acts" {% if mine %}data-confirm="Ton raccourci actuel ne marchera plus avec l'ancienne clé. Continuer ?"{% endif %}><button class="btn" {% if mine %}data-variant="outline"{% endif %} name="action" value="new">{{ 'Créer une nouvelle clé' if mine else 'Créer ma clé' }}</button>{% if mine %}<button class="btn" data-variant="ghost" name="action" value="off">Désactiver ma clé</button>{% endif %}</form>
   {% if others %}<p class="muted">Clé active aussi pour : {{ others|join(', ') }}. Un SMS envoyé par l'un n'est pas renvoyé par l'autre.</p>{% endif %}
-  <p class="muted">Avec Android, une appli d'automatisation peut faire la même chose avec cette clé.</p>
 </section></article>
-{% if mine %}<article class="card"><section><details {% if key and not has_file %}open{% endif %}><summary class="btn" data-variant="outline">Le créer à la main, pas à pas</summary><div class="more stack guide">
+{% if mine %}<article class="card"><section><details><summary class="btn" data-variant="outline">Le créer à la main, pas à pas</summary><div class="more stack guide">
   <p>Dans l'app Raccourcis, touche + et ajoute ces actions dans l'ordre. L'action 1 sert de modèle : duplique-la pour les suivantes.</p>
   <ol>
     <li><strong>Obtenir le contenu de l'URL</strong><br>URL : <code>{{ api }}</code><br>Méthode : POST<br>En-têtes : <code>Authorization</code> = ta clé, avec le mot Bearer<br>Corps de la requête : JSON, sans champ</li>
@@ -36,10 +35,6 @@
   <p><strong>Commence par « {{ test }} ».</strong> Le SMS part vers ton propre numéro{% if not user.phone %}, à ajouter d'abord dans <a class="link" href="/admin/utilisateurs">Utilisateurs</a>{% endif %}. iOS demandera une autorisation la première fois.</p>
   <p class="muted">Ne partage pas ce raccourci : la clé est dedans. Un message est noté comme envoyé quand l'iPhone l'a pris en charge, sans garantie qu'il soit arrivé.</p>
 </div></details></section></article>{% endif %}
-<article class="card"><section><details {% if not has_file %}open{% endif %}><summary class="btn" data-variant="outline">{{ 'Changer le fichier du raccourci' if has_file else 'Ajouter le fichier du raccourci' }}</summary><form method="post" action="/admin/iphone/raccourci" enctype="multipart/form-data" class="stack more">
-  <p class="muted">À faire une seule fois, depuis un Mac : lance <code>signer-sur-mac.sh</code> (dossier <code>raccourci</code> du code), puis envoie ici le fichier « Adelfruite SMS.shortcut ». Aucune clé ne doit être dedans.</p>
-  <div class="field"><label for="sf">Fichier signé</label><input class="input" type="file" id="sf" name="file" accept=".shortcut" required></div>
-  <button class="btn" data-variant="outline">Envoyer</button></form></details></section></article>
 <article class="card"><header><h2>Textes</h2><p>Un passage entre [crochets] disparaît si l'information manque. À insérer : {% for v, help in vars.items() %}<code>{{ '{' ~ v ~ '}' }}</code> {{ help }}{{ ', ' if not loop.last }}{% endfor %}.</p></header><section class="stack">
 {% for k in kinds %}<form method="post" action="/admin/iphone/texte" class="stack" id="{{ k.key }}"><input type="hidden" name="kind" value="{{ k.key }}">
   <div class="field"><label for="k{{ k.key }}">{{ k.title }}</label><textarea class="textarea" id="k{{ k.key }}" name="text" rows="4" maxlength="600">{{ k.text }}</textarea></div>

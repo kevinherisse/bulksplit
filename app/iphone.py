@@ -1,4 +1,4 @@
-"""SMS envoyés par l'iPhone de l'organisateur, avec l'app Raccourcis.
+"""SMS envoyés par le téléphone de l'organisateur : un par un depuis le site, ou avec l'app Raccourcis.
 
 Le raccourci appelle toujours la même adresse. Il demande la campagne, puis le message, envoie,
 et signale chaque envoi. Sa clé ne permet rien d'autre : ni changer d'étape, ni voir le reste du site.
@@ -63,27 +63,6 @@ def holders() -> dict[int, str]:
     with db.read() as con:
         return {r["id"]: r["name"] for r in con.execute("SELECT u.id, u.name FROM phone_keys k JOIN users u"
                 " ON u.id=k.user_id WHERE active=1 AND is_admin=1 ORDER BY u.name")}
-
-
-# --- Raccourci à installer ----------------------------------------------------
-
-MAX_FILE = 1_000_000
-
-
-def save_file(data: bytes) -> None:
-    """iOS n'installe que les raccourcis signés : ces fichiers commencent par AEA1."""
-    if not data:
-        raise core.Refus("Choisis le fichier « Adelfruite SMS.shortcut ».")
-    if len(data) > MAX_FILE or not data.startswith(b"AEA1"):
-        raise core.Refus("Ce fichier n'est pas un raccourci signé. Prends celui créé par signer-sur-mac.sh.")
-    with db.write() as con:
-        con.execute("INSERT OR REPLACE INTO shortcut_file VALUES(1,?)", (data,))
-
-
-def file() -> bytes | None:
-    with db.read() as con:
-        r = con.execute("SELECT data FROM shortcut_file").fetchone()
-    return r["data"] if r else None
 
 
 # --- Textes -------------------------------------------------------------------
@@ -226,7 +205,7 @@ def ask(me, campaign: str, step: str) -> dict:
         fake = {k: "" for k in core.DATES} | {"name": "Essai", "phase": KINDS[kind][0], "pickup": core.today()}
         return {"resume": "1 SMS d'essai, à toi seulement.", "messages": [
             {"id": "essai", "numero": me["phone"], "texte": _write(kind, fake, me["name"], config.BASE_URL, 1234)}]}
-    out = [{"id": f"{c['id']}-{kind}-{u['id']}", "numero": u["phone"], "texte": _write(
+    out = [{"id": f"{c['id']}-{kind}-{u['id']}", "nom": u["name"], "numero": u["phone"], "texte": _write(
         kind, c, u["name"], config.BASE_URL if u["is_admin"] else invite.personal_link(u["id"]), cents)}
         for u, cents in todo]
     names = ", ".join(u["name"] for u, _ in todo)
@@ -248,6 +227,23 @@ def sent(ref: str) -> None:
                            (m[1], m[3])).fetchone():
             raise core.Refus("Message inconnu.")
         con.execute("INSERT OR REPLACE INTO phone_sends VALUES(?,?,?,?)", (int(m[1]), m[2], int(m[3]), time.time()))
+
+
+def unsent(ref: str) -> None:
+    """« Pas envoyé » : la personne revient dans la liste."""
+    m = re.fullmatch(r"(\d{1,9})-([a-z]+)-(\d{1,9})", ref)
+    if not m:
+        raise core.Refus("Message inconnu.")
+    with db.write() as con:
+        con.execute("DELETE FROM phone_sends WHERE campaign_id=? AND kind=? AND user_id=?", m.groups())
+
+
+def one_by_one(me, kind: str) -> list[dict]:
+    """Messages de la campagne en cours, à envoyer un par un depuis le téléphone qui affiche la page."""
+    core.sync()
+    with db.read() as con:
+        rows = _campaigns(con)
+    return ask(me, _label(rows[0], rows), KINDS[kind][1])["messages"] if rows and kind in KINDS else []
 
 
 def forget(cid: int, kind: str) -> None:

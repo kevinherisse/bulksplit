@@ -1,0 +1,8 @@
+{% extends "admin.html" %}
+{% block panel %}
+<div class="intro"><h1>{{ title|replace(' :', '&nbsp;:'|safe) }}</h1><p>{% if messages %}Touche « Écrire » : ton appli de messages s'ouvre avec le texte prêt. Envoie, puis reviens ici pour le suivant.{% else %}Tout le monde est prévenu, ou il n'y a rien à envoyer pour l'instant.{% endif %}</p></div>
+{% if messages %}<article class="card"><section><ul class="lines people-list" id="envois">{% for m in messages %}
+  <li data-ref="{{ m.id }}"><span><strong>{{ m.nom }}</strong><br><small data-state>{{ m.numero }}</small></span><span class="acts"><a class="btn" data-size="sm" href="{{ m.href }}" data-sms>Écrire</a><button type="button" class="btn" data-variant="ghost" data-size="sm" data-unsent hidden>Pas envoyé</button></span></li>{% endfor %}</ul></section></article>
+<article class="card"><section><details><summary class="btn" data-variant="ghost" data-size="sm">Voir un exemple de message</summary><p class="more url">{{ messages[0].texte }}</p></details></section></article>{% endif %}
+<a class="btn" data-variant="outline" href="/admin">Retour à la campagne</a>
+{% endblock %}

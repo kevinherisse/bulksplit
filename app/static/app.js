@@ -99,3 +99,18 @@ document.addEventListener('click', async e => {
   try { await navigator.clipboard.writeText(b.dataset.clip); b.textContent = 'Copié'; }
   catch { prompt('Copie ce texte :', b.dataset.clip); }
 });
+// SMS un par un : noté dès que l'appli de messages s'ouvre, avec retour possible.
+const sends = document.getElementById('envois');
+const note = (li, undo) => fetch('/admin/envoye', {method: 'POST', keepalive: true,
+  body: new URLSearchParams({ref: li.dataset.ref, annuler: undo ? '1' : ''})}).then(r => { if (!r.ok || r.redirected) throw 0; });
+if (sends) sends.addEventListener('click', e => {
+  const link = e.target.closest('[data-sms]'), undo = e.target.closest('[data-unsent]');
+  if (!link && !undo) return;
+  const li = e.target.closest('li'), state = li.querySelector('[data-state]');
+  const done = on => {
+    li.querySelector('[data-unsent]').hidden = !on;
+    li.querySelector('[data-sms]').textContent = on ? 'Rouvrir' : 'Écrire';
+    state.textContent = on ? 'Noté comme envoyé' : 'À envoyer';
+  };
+  note(li, undo).then(() => done(!undo)).catch(() => { state.textContent = "Pas noté : vérifie ta connexion, puis recommence."; });
+});
