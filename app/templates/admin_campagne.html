@@ -2,6 +2,8 @@
 {% from "_product_fields.html" import product_fields %}
 {% macro campaign_fields(c) %}
   <div class="field"><label for="cn">Nom de la campagne</label><input class="input" id="cn" name="name" value="{{ c.name }}" placeholder="Fruits de janvier" maxlength="40" required></div>
+  {% if audiences %}<div class="field"><label for="ca">Pour qui ?</label><select class="select" id="ca" name="audience_id"><option value="0">Tout le monde</option>{% for a in audiences %}<option value="{{ a.id }}" {% if a.id == c.audience_id %}selected{% endif %}>{{ a.name }} ({{ a.people|length }})</option>{% endfor %}</select></div>
+  {% else %}<p class="muted">Pour tout le monde. Tu peux créer des audiences dans <a class="link" href="/admin/utilisateurs#audiences">Utilisateurs</a>.</p>{% endif %}
   <details class="dates" {% if c.order_start or c.order_end or c.adjust_start or c.adjust_end or c.pay_start or c.pay_end or c.pickup %}open{% endif %}><summary class="btn" data-variant="outline">Dates (facultatif)</summary><div class="more stack">
   <p class="muted">Sans date, tu passes d'une étape à l'autre toi-même. Avec, c'est automatique.</p>
   {% for p, w in WINDOWS.items() %}<fieldset class="phase"><legend>{{ LABELS[p] }}</legend>
@@ -33,6 +35,9 @@
     {% if silent %}<p class="muted">Sans contact, donc pas prévenu{{ 's' if silent|length > 1 }} : {{ silent|join(', ') }}.</p>{% endif %}
     {% if auto_soon %}<p class="muted">{% if c.phase == 'ouverte' and closed_reason(c) %}Sinon, message automatique le jour de l'ouverture, dès 9 h.{% else %}Sinon, message automatique dans quelques minutes (entre 9 h et 20 h).{% endif %}</p>{% endif %}{% endif %}
 </section></article>
+{% if phone %}<article class="card" id="iphone"><header><h2>SMS depuis ton iPhone</h2><p>Lance le raccourci pour les envoyer.</p></header><section><ul class="lines people-list">{% for m in phone %}
+  <li><span><strong>{{ m.title }}</strong><br><small>{{ m.sent }} envoyé{{ 's' if m.sent > 1 }}{% if m.todo %}. À prévenir : {{ m.todo|join(', ') }}{% endif %}{% if m.silent %}. Sans numéro : {{ m.silent|join(', ') }}{% endif %}</small></span>
+    {% if m.sent %}<form method="post" action="/admin/iphone/renvoyer" data-confirm="Reproposer ce message à tout le monde ? Certains le recevront deux fois."><input type="hidden" name="cid" value="{{ c.id }}"><input type="hidden" name="kind" value="{{ m.kind }}"><button class="btn" data-variant="ghost" data-size="sm">Tout renvoyer</button></form>{% endif %}</li>{% endfor %}</ul></section></article>{% endif %}
 {% if c.phase != 'commandee' %}{% set editable = c.phase in ('ouverte','ajustement') %}
 <article class="card" id="produits"><header><h2>Produits</h2>{% if not editable %}<p>Les paiements sont ouverts : les prix ne changent plus.</p>{% endif %}</header><section><ul class="lines people-list">{% for p in products %}
   <li style="--fruit:{{ p.color }}"><div class="who">{% include "_thumb.html" %}<span><strong>{{ p.name }}</strong>{% if p.locked %} <span class="badge ok">complet</span>{% endif %}<br><small>{% for k, v in p.formats %}{{ k }} {{ p.unit }} à {{ v|euros }}<br>{% endfor %}{{ p.total }} {{ p.unit }} demandés</small></span></div>

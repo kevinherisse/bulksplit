@@ -72,8 +72,21 @@ Dans « Utilisateurs », crée le lien d'invitation et colle-le dans votre discu
 - Qui a le lien peut entrer tant que la commande est ouverte. S'il circule trop, remplace-le : les inscrits gardent leur accès.
 - Un prénom déjà pris est refusé, pour que personne ne prenne la place d'un autre.
 - Nouveau téléphone, lien personnel perdu ? « C'est moi » affiche un code à t'envoyer. Tu acceptes dans « Utilisateurs » si c'est bien cette personne, et sa commande s'ouvre sur son appareil.
-- Un lien personnel ouvre le compte de quelqu'un, comme une clé. Seule son empreinte est enregistrée, et il n'ouvre jamais un compte admin.
+- Un lien personnel ouvre le compte de quelqu'un, comme une clé. Il reste le même jusqu'à son remplacement et n'ouvre jamais un compte admin. Il est enregistré dans la base : protège tes sauvegardes.
 - Sans contact, pas de rappel automatique : le bouton « Partager dans votre discussion » prépare le message.
+
+### Audiences
+
+Dans « Utilisateurs », crée des listes (famille, collègues…) et choisis-en une pour la campagne. Les autres ne la voient pas et ne reçoivent rien.
+Qui entre par le lien d'invitation rejoint l'audience de la campagne en cours.
+
+### SMS depuis ton iPhone
+
+« Messages > SMS depuis ton iPhone » donne une clé et les étapes d'un raccourci Apple. Il demande la campagne et le message, puis envoie les SMS de ton numéro, avec le lien personnel de chacun.
+
+- Tout passe par `POST /api/sms`, en JSON : `{}` donne les campagnes, `{"campagne"}` les messages, `{"campagne", "etape"}` les SMS, `{"envoye"}` note un envoi.
+- La clé ne change ni les étapes ni les commandes, mais elle lit les numéros et les liens des personnes à prévenir. Ne partage pas le raccourci.
+- Qui a un numéro ne reçoit plus les messages automatiques du site, pour éviter les doublons.
 
 ### E-mail
 

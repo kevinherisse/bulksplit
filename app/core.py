@@ -56,6 +56,34 @@ def order_name() -> str:
     return f"Commande «\u00a0{c['name']}\u00a0»" if c else "Commande groupée"
 
 
+def members(con, c) -> list:
+    """Personnes à qui s'adresse la campagne : son audience, ou tout le monde."""
+    return con.execute("SELECT * FROM users WHERE active=1 AND (?=0 OR id IN"
+                       " (SELECT user_id FROM audience_members WHERE audience_id=?)) ORDER BY id",
+                       (c["audience_id"], c["audience_id"])).fetchall()
+
+
+def concerned(con, audience_id: int, cid: int, uid: int) -> bool:
+    """Peut voir la campagne : son audience, les admins, et qui a déjà commandé."""
+    return not audience_id or bool(con.execute(
+        "SELECT 1 FROM audience_members WHERE audience_id=:a AND user_id=:u UNION"
+        " SELECT 1 FROM users WHERE id=:u AND is_admin=1 UNION"
+        " SELECT 1 FROM orders o JOIN products p ON p.id=o.product_id WHERE campaign_id=:c AND user_id=:u AND qty>0",
+        {"a": audience_id, "u": uid, "c": cid}).fetchone())
+
+
+def _audience(con, aid: int) -> int:
+    if aid and not con.execute("SELECT 1 FROM audiences WHERE id=?", (aid,)).fetchone():
+        raise Refus("Cette audience n'existe plus.")
+    return aid
+
+
+def all_full(con, cid: int) -> bool:
+    """Toutes les caisses tombent juste : il n'y a rien à compléter."""
+    return all(fill(formats(con, p["id"]), _total(con, p["id"]))["ok"]
+               for p in con.execute("SELECT id FROM products WHERE campaign_id=?", (cid,)).fetchall())
+
+
 def _campaign(con, cid):
     c = con.execute("SELECT * FROM campaigns WHERE id=?", (cid,)).fetchone()
     if not c:
@@ -65,7 +93,7 @@ def _campaign(con, cid):
 
 def _product(con, pid):
     p = con.execute(
-        "SELECT p.*, c.phase, " + ", ".join("c." + d for d in DATES) + " FROM products p JOIN campaigns c ON c.id=p.campaign_id"
+        "SELECT p.*, c.phase, c.audience_id, " + ", ".join("c." + d for d in DATES) + " FROM products p JOIN campaigns c ON c.id=p.campaign_id"
         " WHERE p.id=?", (pid,)).fetchone()
     if not p:
         raise Refus("Produit introuvable.")
@@ -122,6 +150,8 @@ def change_qty(user_id: int, product_id: int, delta: int) -> None:
             raise Refus("Les quantités ne sont plus modifiables.")
         if why := closed_reason(p):
             raise Refus(why)
+        if not concerned(con, p["audience_id"], p["campaign_id"], user_id):
+            raise Refus("Cette commande ne t'est pas ouverte.")
         if p["locked"]:
             raise Refus(f"{p['name']} : caisse déjà complète, ta quantité n'a pas changé.")
         row = con.execute("SELECT qty FROM orders WHERE user_id=? AND product_id=?",
@@ -322,7 +352,7 @@ def import_rows(con, cid: int) -> list[dict]:
 
 
 def new_campaign(name: str, dates: dict | None = None, shipping: tuple[int, str] = (0, "egal"),
-                 products: list[dict] = ()) -> None:
+                 products: list[dict] = (), audience: int = 0) -> None:
     """Ouvre une campagne avec ses produits : tout est créé, ou rien.
 
     `src` est le produit d'origine s'il est importé : sa photo est reprise si `photo` vaut None.
@@ -336,8 +366,8 @@ def new_campaign(name: str, dates: dict | None = None, shipping: tuple[int, str]
             raise Refus("Termine d'abord la campagne en cours.")
         new = con.execute(f"INSERT INTO campaigns(name,{','.join(DATES)}) VALUES(?,?,?,?,?,?,?,?)",
                           fields).lastrowid
-        con.execute("UPDATE campaigns SET shipping=?, ship_mode=?, phase_at=? WHERE id=?",
-                    (*shipping, time.time(), new))
+        con.execute("UPDATE campaigns SET shipping=?, ship_mode=?, phase_at=?, audience_id=? WHERE id=?",
+                    (*shipping, time.time(), _audience(con, audience), new))
         for named, sizes, skin, photo, src in ready:
             if photo is None and src:
                 old = con.execute("SELECT data FROM photos WHERE product_id=?", (src,)).fetchone()
@@ -345,7 +375,8 @@ def new_campaign(name: str, dates: dict | None = None, shipping: tuple[int, str]
             _insert_product(con, new, *named, sizes, *skin, photo)
 
 
-def edit_campaign(cid: int, name: str, dates: dict, shipping: tuple[int, str] | None = None) -> None:
+def edit_campaign(cid: int, name: str, dates: dict, shipping: tuple[int, str] | None = None,
+                  audience: int | None = None) -> None:
     fields = _campaign_fields(name, dates)
     with db.write() as con:
         c = _campaign(con, cid)
@@ -353,6 +384,8 @@ def edit_campaign(cid: int, name: str, dates: dict, shipping: tuple[int, str] | 
             if c["phase"] not in ("ouverte", "ajustement"):
                 raise Refus("Les paiements sont ouverts : les frais de port ne changent plus.")
             con.execute("UPDATE campaigns SET shipping=?, ship_mode=? WHERE id=?", (*shipping, cid))
+        if audience is not None:
+            con.execute("UPDATE campaigns SET audience_id=? WHERE id=?", (_audience(con, audience), cid))
         con.execute(f"UPDATE campaigns SET name=?, {', '.join(d + '=?' for d in DATES)} WHERE id=?",
                     (*fields, cid))
 
@@ -534,7 +567,7 @@ def picture(size: int, total: int, mine: int) -> dict:
 def board(con, uid: int) -> dict:
     """Tout ce qu'il faut pour afficher la commande en cours."""
     c = current(con)
-    if not c:
+    if not c or not concerned(con, c["audience_id"], c["id"], uid):
         return {"c": None, "products": [], "mine": None, "shares": []}
     products = []
     for p in con.execute("SELECT p.*, COALESCE(ph.tag, '') AS photo FROM products p"

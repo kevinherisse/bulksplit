@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import auth, channels, config, core, db, invite, jobs, look, mail, policy, privacy, setup, sms, texts
+from . import audience, auth, channels, config, core, db, invite, iphone, jobs, look, mail, policy, privacy, setup, sms, texts
 from .core import Refus
 
 HERE = Path(__file__).parent
@@ -62,7 +62,7 @@ tpl.env.filters |= {"euros": euros, "jour": jour,
                     "iban": lambda s: " ".join(re.findall(".{1,4}", s.replace(" ", "")))}
 tpl.env.globals |= {"PHASES": core.PHASES, "LABELS": core.LABELS, "WINDOWS": core.WINDOWS,
                     "window": core.window, "pay_link": core.pay_link, "closed_reason": core.closed_reason, "config": config,
-                    "waiting": invite.waiting}
+                    "waiting": invite.waiting, "by_phone": channels.by_phone}
 
 
 class NeedLogin(Exception):
@@ -308,13 +308,13 @@ def my_page(request: Request, user=Depends(me)):
 
 
 @app.post("/moi/lien")
-def my_link(request: Request, later: str = Form(""), user=Depends(me)):
+def my_link(request: Request, later: str = Form(""), new: str = Form(""), user=Depends(me)):
     if later:
         with db.write() as con:
             con.execute("UPDATE users SET asked=1 WHERE id=?", (user["id"],))
         return RedirectResponse("/", 303)
     try:
-        return render_me(request, user, link=invite.personal_link(user["id"]))
+        return render_me(request, user, link=invite.personal_link(user["id"], bool(new)))
     except Refus as e:
         return render_me(request, user, str(e), 409)
 
@@ -465,12 +465,16 @@ def render_admin(request, user, tab="campagne", error="", done="", status=200, *
             "SELECT 1 FROM notices WHERE campaign_id=? AND key=?", (c["id"], c["phase"])).fetchone())
         extra["auto_soon"] = jobs.auto_notice(con, c)
         extra["welcome"] = jobs.is_auto(con, "bienvenue")
-        extra["silent"] = [u["name"] for u in users if not channels.contact(u)]
+        extra["silent"] = [u["name"] for u in (core.members(con, c) if c else users)
+                           if not channels.contact(u) and not (u["phone"] and channels.by_phone())]
+        extra["audiences"] = audience.all_of(con)
         if tab == "campagne" and (not c or c["phase"] == "commandee"):
             extra["sources"] = core.sources(con)
             extra.setdefault("draft", {"rows": [BLANK]})
         else:
             extra.pop("draft", None)
+    if tab == "campagne" and channels.by_phone():
+        extra["phone"] = iphone.status(user["id"])
     extra.update(invite_url=invite.url(), share=invite.share_text(c))
     return page(request, f"admin_{tab}.html", status, user=user, users=users, tab=tab, TABS=TABS,
                 error=error, done=done, **data, **extra)
@@ -547,6 +551,7 @@ def a_campaign(request: Request, cid: int = Form(0), name: str = Form(""),
                pay_end: str = Form(""),
                pickup: str = Form(""),
                ship_on: str = Form(""), ship_amount: str = Form(""), ship_mode: str = Form("egal"),
+               audience_id: int = Form(0),
                user=Depends(admin), form=Depends(raw_form)):
     dates = dict(zip(core.DATES, (order_start, order_end, adjust_start, adjust_end,
                                   pay_start, pay_end, pickup)))
@@ -554,10 +559,10 @@ def a_campaign(request: Request, cid: int = Form(0), name: str = Form(""),
     def save():
         shipping = core.parse_shipping(bool(ship_on), ship_amount, ship_mode)
         if cid:
-            return core.edit_campaign(cid, name, dates, shipping)
+            return core.edit_campaign(cid, name, dates, shipping, audience_id)
         if not rows:
             raise Refus("Ajoute au moins un produit.")
-        core.new_campaign(name, dates, shipping, [read_product(r) for r in rows])
+        core.new_campaign(name, dates, shipping, [read_product(r) for r in rows], audience_id)
 
     rows = [] if cid else product_rows(form)
     try:
@@ -565,7 +570,7 @@ def a_campaign(request: Request, cid: int = Form(0), name: str = Form(""),
     except Refus as e:
         # On rend la saisie telle quelle : seules les photos choisies sont à remettre.
         draft = {**dates, "name": name, "shipping": bool(ship_on), "ship_amount": ship_amount,
-                 "ship_mode": ship_mode, "rows": with_photos(rows) or [BLANK]}
+                 "ship_mode": ship_mode, "audience_id": audience_id, "rows": with_photos(rows) or [BLANK]}
         return render_admin(request, user, error=str(e), status=409, draft=draft)
     return RedirectResponse("/admin", 303)
 
@@ -677,7 +682,8 @@ def a_privacy_text(request: Request, text: str = Form(""), action: str = Form(""
     return RedirectResponse("/admin/donnees", 303)
 
 
-def user_fields(con, uid: int, name: str, phone: str, email: str, by_link: bool = False) -> tuple:
+def user_fields(con, uid: int, name: str, phone: str, email: str, by_link: bool = False,
+                is_admin: bool = False) -> tuple:
     """Vérifie les coordonnées selon les moyens d'envoi autorisés."""
     if not name.strip():
         raise Refus("Il faut un prénom.")
@@ -688,7 +694,7 @@ def user_fields(con, uid: int, name: str, phone: str, email: str, by_link: bool 
         return name.strip()[:40], None, ""             # entre avec un lien, sans contact
     if mode == "sms" and not phone:
         raise Refus("Il faut un numéro de téléphone.")
-    if mode == "email" and not email:
+    if mode == "email" and not email and (is_admin or not phone or not channels.by_phone()):
         raise Refus("Il faut une adresse e-mail.")
     if not phone and not email:
         raise Refus("Il faut un numéro ou une adresse e-mail.")
@@ -701,7 +707,7 @@ def user_fields(con, uid: int, name: str, phone: str, email: str, by_link: bool 
 
 def save_user(name: str, phone: str = "", is_admin: bool = False, email: str = "") -> None:
     with db.write() as con:
-        fields = user_fields(con, 0, name, phone, email)
+        fields = user_fields(con, 0, name, phone, email, is_admin=is_admin)
         con.execute("INSERT INTO users(name,phone,email,is_admin) VALUES(?,?,?,?)", (*fields, int(is_admin)))
 
 
@@ -712,19 +718,21 @@ def edit_user(uid: int, name: str, phone: str, is_admin: bool, by: int, email: s
             raise Refus("Utilisateur introuvable.")
         # Un champ masqué par le mode d'envoi garde sa valeur.
         mode = channels.mode()
-        phone = old["phone"] or "" if mode == "email" else phone
+        phone = old["phone"] or "" if mode == "email" and not channels.by_phone() else phone
         email = old["email"] if mode == "sms" or email is None else email
         by_link = not old["phone"] and not old["email"] and not is_admin
-        name, phone, email = user_fields(con, uid, name, phone, email, by_link)
+        name, phone, email = user_fields(con, uid, name, phone, email, by_link, is_admin or uid == by)
         # On ne peut pas perdre ses propres droits par erreur.
         con.execute("UPDATE users SET name=?, phone=?, email=?, is_admin=? WHERE id=?",
                     (name, phone, email, int(is_admin or uid == by), uid))
         if is_admin and not old["is_admin"]:           # un admin n'entre plus par lien, ni par une session ouverte ainsi
-            con.execute("UPDATE users SET key_hash='' WHERE id=?", (uid,))
+            con.execute("UPDATE users SET key_hash='', link_key='' WHERE id=?", (uid,))
             con.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
         if (phone, email) != (old["phone"], old["email"]):
             con.execute("UPDATE logins SET used=1 WHERE user_id=?", (uid,))
-            if uid != by:
+            # Ajouter un premier contact ne déconnecte pas ; en changer, si.
+            if uid != by and any(was and was != now for was, now in
+                                 ((old["phone"], phone), (old["email"], email))):
                 con.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
 
 
@@ -744,19 +752,90 @@ def a_user(request: Request, tasks: BackgroundTasks, uid: int = Form(0), name: s
     if r.status_code == 303 and welcome:
         with db.read() as con:
             new = con.execute("SELECT * FROM users ORDER BY id DESC LIMIT 1").fetchone()
-        to = channels.contact(new)
+        to = channels.auto(new)
         tasks.add_task(jobs.deliver, [(to, texts.build("bienvenue", new["name"], "@" in to))])
         r.background = tasks
     return r
 
 
 @app.post("/admin/utilisateur/{uid}/lien")
-def a_user_link(request: Request, uid: int, user=Depends(admin)):
+def a_user_link(request: Request, uid: int, new: str = Form(""), user=Depends(admin)):
     try:
-        link = invite.personal_link(uid)
+        link = invite.personal_link(uid, bool(new))
     except Refus as e:
         return render_admin(request, user, "utilisateurs", str(e), status=409)
     return render_admin(request, user, "utilisateurs", link_for=uid, link=link)
+
+
+@app.post("/admin/audience")
+def a_audience(request: Request, aid: int = Form(0), name: str = Form(""), who: list[int] = Form([]),
+               new: str = Form(""), action: str = Form(""), user=Depends(admin)):
+    try:
+        audience.drop(aid) if action == "drop" else audience.save(aid, name, who, new)
+    except Refus as e:
+        return render_admin(request, user, "utilisateurs", str(e), status=409,
+                            adraft={"id": aid, "name": name, "people": who, "new": new})
+    return RedirectResponse("/admin/utilisateurs#audiences", 303)
+
+
+# --- SMS depuis l'iPhone ------------------------------------------------------
+
+def render_iphone(request, user, status=200, draft=("", ""), **kw):
+    kinds = [{"key": k, "title": title, "text": draft[1] if draft[0] == k else iphone.text(k),
+              "custom": iphone.text(k) != text} for k, (_, title, text) in iphone.KINDS.items()]
+    return render_admin(request, user, "iphone", status=status, kinds=kinds, vars=iphone.VARS,
+                        holder=iphone.owner(check=False), api=f"{config.BASE_URL}/api/sms", test=iphone.TEST, **kw)
+
+
+@app.get("/admin/iphone", response_class=HTMLResponse)
+def admin_iphone(request: Request, user=Depends(admin)):
+    return render_iphone(request, user)
+
+
+@app.post("/admin/iphone/cle", response_class=HTMLResponse)
+def a_iphone_key(request: Request, action: str = Form(""), user=Depends(admin)):
+    if action == "off":
+        iphone.drop_key()
+        return RedirectResponse("/admin/iphone", 303)
+    return render_iphone(request, user, key=iphone.new_key(user["id"]))
+
+
+@app.post("/admin/iphone/texte")
+def a_iphone_text(request: Request, kind: str = Form(""), text: str = Form(""), action: str = Form(""),
+                  user=Depends(admin)):
+    try:
+        iphone.save_text(kind, "" if action == "reset" else text)
+    except Refus as e:
+        return render_iphone(request, user, 409, (kind, text), error=str(e))
+    return RedirectResponse(f"/admin/iphone#{kind}", 303)
+
+
+@app.post("/admin/iphone/renvoyer")
+def a_iphone_again(request: Request, cid: int = Form(...), kind: str = Form(...), user=Depends(admin)):
+    return act(request, user, "campagne", iphone.forget, cid, kind)
+
+
+async def json_body(request: Request) -> dict:
+    try:
+        data = await request.json()
+    except ValueError:
+        return {}
+    return {k: str(v).strip() for k, v in data.items()} if isinstance(data, dict) else {}
+
+
+@app.post("/api/sms")
+def api_sms(request: Request, body=Depends(json_body)):
+    who = iphone.owner(request.headers.get("authorization", "").removeprefix("Bearer ").strip())
+    if not who:
+        return JSONResponse({"erreur": "Clé refusée."}, 401)
+    try:
+        if ref := body.get("envoye"):
+            iphone.sent(ref)
+            return {"ok": True}
+        return iphone.ask(who, body.get("campagne", ""), body.get("etape", ""))
+    except Refus as e:
+        # Réponse lisible par le raccourci, qui affiche « resume » et n'a alors rien à envoyer.
+        return {"choix": [str(e)], "resume": str(e), "messages": []}
 
 
 @app.post("/admin/invitation")

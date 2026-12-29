@@ -68,8 +68,10 @@ def export(uid: int) -> dict:
                     "reference": s["reference"],
                     "produits": [{"nom": x["name"], "quantite": x["qty"], "unite": x["unit"],
                                   "euros": x["cents"] / 100, "remis": bool(x["delivered"])} for x in s["lines"]]})
+        groups = [r["name"] for r in con.execute("SELECT name FROM audiences a JOIN audience_members m"
+                                                    " ON m.audience_id=a.id WHERE user_id=? ORDER BY name", (uid,))]
     return {"prenom": u["name"], "telephone": u["phone"], "email": u["email"] or None,
-            "messages_par": ("email" if "@" in to else "sms") if (to := channels.contact(u)) else None, "administrateur": bool(u["is_admin"]), "commandes": campaigns}
+            "messages_par": ("email" if "@" in to else "sms") if (to := channels.contact(u)) else None, "administrateur": bool(u["is_admin"]), "audiences": groups, "commandes": campaigns}
 
 
 def erase(uid: int) -> None:
@@ -85,8 +87,8 @@ def erase(uid: int) -> None:
             raise core.Refus("Il reste des fruits à récupérer. L'effacement sera possible une fois la liste "
                              "de retrait cochée, ou 7 jours après la date de retrait.")
         con.execute("UPDATE users SET name='Ancien membre', phone=NULL, email='', channel='sms',"
-                    " key_hash='', is_admin=0, active=0 WHERE id=?", (uid,))
-        for table in ("sessions", "logins", "email_codes", "claims"):
+                    " key_hash='', link_key='', is_admin=0, active=0 WHERE id=?", (uid,))
+        for table in ("sessions", "logins", "email_codes", "claims", "audience_members", "phone_sends"):
             con.execute(f"DELETE FROM {table} WHERE user_id=?", (uid,))
 
 
@@ -103,6 +105,6 @@ def purge() -> None:
         for c in con.execute("SELECT id FROM campaigns WHERE phase_at<? AND id<>?",
                              (now - months * 30.5 * 86400, last["id"] if last else 0)).fetchall():
             con.execute("DELETE FROM orders WHERE product_id IN (SELECT id FROM products WHERE campaign_id=?)", (c["id"],))
-            for table in ("payments", "announcements", "notices", "products"):
+            for table in ("payments", "announcements", "notices", "phone_sends", "products"):
                 con.execute(f"DELETE FROM {table} WHERE campaign_id=?", (c["id"],))
             con.execute("DELETE FROM campaigns WHERE id=?", (c["id"],))

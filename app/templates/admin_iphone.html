@@ -1,0 +1,39 @@
+{% extends "admin.html" %}
+{% macro step(url_body) %}<ul>{% for k, v in url_body %}<li><code>{{ k }}</code> : {{ v }}</li>{% endfor %}</ul>{% endmacro %}
+{% block panel %}
+<div class="intro"><h1>SMS depuis ton iPhone</h1><p>Un raccourci envoie les messages de ton propre numéro. Chacun reçoit son lien personnel et arrive directement sur sa commande.</p></div>
+<article class="card"><header><h2>Clé du raccourci</h2><p>{% if holder %}Active, au nom de {{ holder.name }}. Les personnes dont tu as le numéro ne reçoivent plus les messages automatiques du site : c'est toi qui leur écris.{% else %}Crée une clé, puis suis les étapes ci-dessous sur ton iPhone.{% endif %}</p></header><section class="stack">
+  {% if key %}<div class="stack newlink"><p>Copie-la maintenant, elle ne sera plus affichée. Garde-la pour toi : elle donne accès aux numéros et aux liens de tes amis.</p><strong class="url">Bearer {{ key }}</strong><button class="btn" data-share="Bearer {{ key }}" data-done="Clé copiée">Copier la clé</button></div>{% endif %}
+  <form method="post" action="/admin/iphone/cle" class="acts" {% if holder %}data-confirm="Le raccourci actuel ne marchera plus avec l'ancienne clé. Continuer ?"{% endif %}><button class="btn" {% if holder %}data-variant="outline"{% endif %} name="action" value="new">{{ 'Remplacer la clé' if holder else 'Créer la clé' }}</button>{% if holder %}<button class="btn" data-variant="ghost" name="action" value="off">Désactiver</button>{% endif %}</form>
+</section></article>
+{% if holder %}<article class="card"><section><details {% if key %}open{% endif %}><summary class="btn" data-variant="outline">Créer le raccourci, pas à pas</summary><div class="more stack guide">
+  <p>Dans l'app Raccourcis, touche + et ajoute ces actions dans l'ordre. L'action 1 sert de modèle : duplique-la pour les suivantes.</p>
+  <ol>
+    <li><strong>Obtenir le contenu de l'URL</strong><br>URL : <code>{{ api }}</code><br>Méthode : POST<br>En-têtes : <code>Authorization</code> = ta clé, avec le mot Bearer<br>Corps de la requête : JSON, sans champ</li>
+    <li><strong>Obtenir la valeur du dictionnaire</strong> : valeur pour <code>choix</code></li>
+    <li><strong>Choisir dans la liste</strong>. Question : « Quelle campagne ? »</li>
+    <li><strong>Définir la variable</strong> <code>Campagne</code></li>
+    <li><strong>Obtenir le contenu de l'URL</strong>, comme en 1, avec un champ texte dans le JSON : <code>campagne</code> = variable Campagne</li>
+    <li><strong>Obtenir la valeur du dictionnaire</strong> : valeur pour <code>choix</code></li>
+    <li><strong>Choisir dans la liste</strong>. Question : « Quel message ? »</li>
+    <li><strong>Obtenir le contenu de l'URL</strong>, comme en 1, avec deux champs texte : <code>campagne</code> = variable Campagne, <code>etape</code> = Élément choisi</li>
+    <li><strong>Définir la variable</strong> <code>Envoi</code></li>
+    <li><strong>Obtenir la valeur du dictionnaire</strong> : valeur pour <code>resume</code> dans Envoi</li>
+    <li><strong>Afficher l'alerte</strong> avec cette valeur, et le bouton Annuler activé. C'est ta dernière vérification.</li>
+    <li><strong>Obtenir la valeur du dictionnaire</strong> : valeur pour <code>messages</code> dans Envoi</li>
+    <li><strong>Répéter avec chaque élément</strong>, et à l'intérieur :
+      <ul><li>valeur pour <code>numero</code> dans Élément répété, puis <strong>Définir la variable</strong> <code>Numero</code></li>
+      <li>valeur pour <code>texte</code> dans Élément répété</li>
+      <li><strong>Envoyer un message</strong> : cette valeur, à Numero. Désactive « Afficher lors de l'exécution ».</li>
+      <li>valeur pour <code>id</code> dans Élément répété</li>
+      <li><strong>Obtenir le contenu de l'URL</strong>, comme en 1, avec un champ texte : <code>envoye</code> = cette valeur</li></ul></li>
+  </ol>
+  <p><strong>Commence par « {{ test }} ».</strong> Le SMS part vers ton propre numéro{% if not holder.phone %}, à ajouter d'abord dans <a class="link" href="/admin/utilisateurs">Utilisateurs</a>{% endif %}. iOS demandera une autorisation la première fois.</p>
+  <p class="muted">Ne partage pas ce raccourci : la clé est dedans. Un message est noté comme envoyé quand l'iPhone l'a pris en charge, sans garantie qu'il soit arrivé.</p>
+</div></details></section></article>{% endif %}
+<article class="card"><header><h2>Textes</h2><p>Un passage entre [crochets] disparaît si l'information manque. À insérer : {% for v, help in vars.items() %}<code>{{ '{' ~ v ~ '}' }}</code> {{ help }}{{ ', ' if not loop.last }}{% endfor %}.</p></header><section class="stack">
+{% for k in kinds %}<form method="post" action="/admin/iphone/texte" class="stack" id="{{ k.key }}"><input type="hidden" name="kind" value="{{ k.key }}">
+  <div class="field"><label for="k{{ k.key }}">{{ k.title }}</label><textarea class="textarea" id="k{{ k.key }}" name="text" rows="4" maxlength="600">{{ k.text }}</textarea></div>
+  <div class="acts"><button class="btn" data-variant="outline" data-size="sm">Enregistrer</button>{% if k.custom %}<button class="btn" data-variant="ghost" data-size="sm" name="action" value="reset">Texte d'origine</button>{% endif %}</div></form>{% endfor %}
+</section></article>
+{% endblock %}

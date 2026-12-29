@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import auth, channels, config, core, db, invite, jobs, look, mail, main, policy, privacy, sms, texts
+from app import audience, auth, channels, config, core, db, invite, iphone, jobs, look, mail, main, policy, privacy, sms, texts
 
 
 @pytest.fixture
@@ -886,7 +886,8 @@ def test_join_with_only_a_first_name(base, monkeypatch):
         assert q("SELECT COUNT(*) FROM users WHERE key_hash=?", first.split("/")[-1]) == 0
         assert "Zoé" in other.get(first).text and "Connexion" in other.get("/").text   # l'aperçu n'ouvre rien
         assert "1 kg" in other.post(first).text
-        again = re.search(r"/acces/[\w-]{20,}", boss.post(f"/admin/utilisateur/{uid}/lien").text).group()
+        assert first in boss.post(f"/admin/utilisateur/{uid}/lien").text          # toujours le même
+        again = re.search(r"/acces/[\w-]{20,}", boss.post(f"/admin/utilisateur/{uid}/lien", data={"new": 1}).text).group()
         other.post("/deconnexion")
         assert other.post(first).status_code == 404 and other.post(again).status_code == 200
         # Renommer sans contact est possible ; devenir admin demande un contact et coupe le lien.
@@ -988,6 +989,143 @@ def test_its_me_limits(base, monkeypatch):
         con.execute("DELETE FROM orders")
     privacy.erase(uid)
     assert q("SELECT COUNT(*) FROM claims") == 0
+
+
+def test_audience(base):
+    invite._recent.clear()
+    audience.save(0, "Famille", [1, 2], "Léa 06 11 22 33 44\n\nTom : +33 6 11 22 33 55\nAmi 06 00 00 01 03")
+    fam = q("SELECT id FROM audiences")
+    lea = q("SELECT id FROM users WHERE name='Léa'")
+    with db.read() as con:
+        assert sorted(audience.all_of(con)[0]["people"]) == [1, 2, 3, lea, lea + 1]   # numéro connu : pas de doublon
+    for bad in ("Léa 0611223399", "Zoé", "Zoé 12", "0611223388"):              # rien n'est créé à moitié
+        with pytest.raises(core.Refus):
+            audience.save(0, "Autre", [], "Max 0611223377\n" + bad)
+    assert q("SELECT COUNT(*) FROM users WHERE name='Max'") == 0 and q("SELECT COUNT(*) FROM audiences") == 1
+    with pytest.raises(core.Refus, match="existe déjà"):
+        audience.save(0, "famille", [])
+    take(5, 1)
+    core.edit_campaign(1, "Test", {}, audience=fam)
+    with pytest.raises(core.Refus, match="pas ouverte"):
+        core.change_qty(6, 1, 1)
+    core.change_qty(lea, 1, 1)
+    core.change_qty(5, 1, 1)                                                  # a déjà commandé : garde l'accès
+    with db.read() as con:
+        assert core.board(con, 6)["c"] is None and core.board(con, 5)["c"] and core.board(con, lea)["c"]
+    with pytest.raises(core.Refus, match="campagne en cours"):
+        audience.drop(fam)
+    assert len(jobs.phase_messages(1)) == 5
+    invite.renew()
+    new = invite.join(invite.token(), "Zoé")                                  # le lien fait entrer dans l'audience
+    core.change_qty(new, 1, 1)
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, auth.open_session(6))
+        assert "Rien en cours" in web.get("/").text
+        web.cookies.set(main.COOKIE, auth.open_session(q("SELECT id FROM users WHERE is_admin=1")))
+        assert "Famille (6)" in web.get("/admin").text
+        r = web.post("/admin/audience", data={"name": "Amis", "who": [1, 2], "new": "Zoé 0600"})
+        assert r.status_code == 409 and "Zoé 0600</textarea>" in r.text        # saisie gardée
+        assert web.post("/admin/audience", data={"name": "Amis", "who": [1, 2]}).status_code == 200
+        web.post("/admin/commande", data={"cid": 1, "name": "Test", "audience_id": 0})
+        assert q("SELECT audience_id FROM campaigns") == 0
+        web.post("/admin/audience", data={"aid": fam, "action": "drop"})
+        assert q("SELECT COUNT(*) FROM audiences") == 1
+
+
+def test_iphone_shortcut(base, monkeypatch):
+    clock = [datetime(2027, 1, 5, 12).timestamp()]
+    monkeypatch.setattr("time.time", lambda: clock[0])
+    audience.save(0, "Famille", [1, 2])
+    core.edit_campaign(1, "Test", {}, audience=1)
+    with TestClient(main.app) as boss, TestClient(main.app) as phone:
+        boss.cookies.set(main.COOKIE, auth.open_session(q("SELECT id FROM users WHERE is_admin=1")))
+        assert phone.post("/api/sms", json={}).status_code == 401              # pas encore de clé
+        page = boss.post("/admin/iphone/cle", data={"action": "new"}).text
+        bearer = re.search(r"Bearer [\w-]{40,}", page).group()
+        assert bearer not in boss.get("/admin/iphone").text and q("SELECT COUNT(*) FROM settings WHERE value=?", bearer[7:]) == 0
+
+        def ask(**body):
+            r = phone.post("/api/sms", json=body, headers={"Authorization": bearer})
+            assert r.status_code == 200
+            return r.json()
+
+        def step(n=0):
+            return ask(campagne="Test")["choix"][n]
+        assert phone.post("/api/sms", json={}, headers={"Authorization": "Bearer x"}).status_code == 401
+        assert phone.get("/admin", follow_redirects=False, headers={"Authorization": bearer}).status_code == 303
+        assert ask() == {"choix": ["Test", iphone.TEST]}
+        assert step() == "Commandes : c'est ouvert (2 SMS)"
+        out = ask(campagne="Test", etape=step())
+        assert out["resume"] == "2 SMS pour Test : Ami1, Ami2."
+        one, two = out["messages"]
+        assert one["numero"] == "+33600000101" and "Salut Ami1" in one["texte"]
+        link = re.search(r"/acces/[\w-]+", one["texte"]).group()
+        assert "Oranges" in phone.post(link).text                              # arrive sur sa commande
+        ask(envoye=one["id"])
+        assert [m["id"] for m in ask(campagne="Test", etape=step())["messages"]] == [two["id"]]   # pas de doublon
+        ask(envoye=two["id"])
+        assert ask(campagne="Test")["choix"] == [iphone.NOTHING]
+        assert ask(campagne="Test", etape=iphone.NOTHING)["messages"] == []
+        # Relance : le lendemain, à qui n'a rien pris, une fois par jour.
+        take(1, 9)
+        clock[0] += 86400
+        assert step().startswith("Commandes : relancer") and "(1 SMS)" in step()
+        ask(envoye=ask(campagne="Test", etape=step())["messages"][0]["id"])
+        assert ask(campagne="Test")["choix"] == [iphone.NOTHING]
+        core.move_phase(1, "ouverte", 1)
+        assert ask(campagne="Test")["choix"] == [iphone.NOTHING]               # caisses déjà pleines
+        core.unlock(1)
+        take(2, 1)
+        same = ask(campagne="Test", etape=step())["messages"][0]["texte"]
+        assert link in same                                                    # le même lien à chaque étape
+        take(2, 8)
+        core.move_phase(1, "ajustement", 1)
+        core.announce(2, 1, True)
+        pay = ask(campagne="Test", etape=step())["messages"]
+        assert len(pay) == 1 and "25,00 €" in pay[0]["texte"]
+        assert ask(campagne="Test", etape="Ajustement : compléter les caisses (1 SMS)")["messages"] == []
+        # Essai, erreurs, clé retirée.
+        assert ask(campagne=iphone.TEST, etape="Paiement : relancer")["messages"][0]["numero"] == "+33600000000"
+        assert ask(envoye="essai") == {"ok": True} and "messages" in ask(envoye="1-x-1")
+        assert "plus proposée" in ask(campagne="Autre")["resume"]
+        assert phone.post("/api/sms", content=b"[1", headers={"Authorization": bearer}).json()["choix"][0] == "Test"
+        assert "Tout renvoyer" not in boss.get("/admin").text
+        ask(envoye=pay[0]["id"])
+        assert "Tout renvoyer" in boss.get("/admin").text
+        boss.post("/admin/iphone/renvoyer", data={"cid": 1, "kind": "paiement"})
+        assert len(ask(campagne="Test", etape=step())["messages"]) == 1
+        assert boss.post("/admin/iphone/texte", data={"kind": "rappel", "text": "Coucou"}).status_code == 409
+        boss.post("/admin/iphone/texte", data={"kind": "paiement", "text": "Hello {prenom}, {montant} : {lien}"})
+        assert ask(campagne="Test", etape=step())["messages"][0]["texte"].startswith("Hello Ami1, 25,00")
+        assert "téléphone de" in boss.get("/confidentialite").text
+        boss.post("/admin/iphone/cle", data={"action": "off"})
+        assert phone.post("/api/sms", json={}, headers={"Authorization": bearer}).status_code == 401
+
+
+def test_iphone_numbers_without_email(base, monkeypatch):
+    monkeypatch.setattr(config, "MAIL_MODE", "console")
+    boss = q("SELECT id FROM users WHERE is_admin=1") if q("SELECT COUNT(*) FROM users WHERE is_admin=1") else 1
+    with db.write() as con:
+        con.execute("UPDATE users SET is_admin=1, email='chef@exemple.fr' WHERE id=?", (boss,))
+    with pytest.raises(core.Refus):
+        channels.set_mode("email")
+    iphone.new_key(boss)
+    channels.set_mode("email")                                                # un numéro suffit
+    main.save_user("Léa", "0611223344")
+    with pytest.raises(core.Refus):
+        main.save_user("Chef 2", "0611223355", True)                          # un admin se connecte par code
+    lea = q("SELECT id FROM users WHERE name='Léa'")
+    main.edit_user(lea, "Léa", "0611223344", False, boss, "lea@exemple.fr")
+    assert dict(jobs.phase_messages(1)).keys() == {""}                        # pas d'e-mail en double
+    token = auth.open_session(lea)
+    main.edit_user(lea, "Léa", "0611223399", False, boss, "lea@exemple.fr")
+    assert auth.user_for(token) is None                                       # numéro changé : déconnexion
+    invite._recent.clear()
+    invite.renew()
+    zoe = invite.join(invite.token(), "Zoé")
+    token = auth.open_session(zoe)
+    main.edit_user(zoe, "Zoé", "0611223366", False, boss)
+    assert auth.user_for(token)                                               # premier numéro : reste connecté
 
 
 def test_silent_members(base, monkeypatch):

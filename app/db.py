@@ -48,6 +48,14 @@ CREATE TABLE IF NOT EXISTS campaigns(
   phase TEXT NOT NULL DEFAULT 'ouverte'
     CHECK(phase IN ('ouverte','ajustement','paiement','commandee')),
   phase_at REAL NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS audiences(id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS audience_members(
+  audience_id INTEGER NOT NULL REFERENCES audiences(id),
+  user_id INTEGER NOT NULL REFERENCES users(id), PRIMARY KEY(audience_id, user_id));
+-- SMS partis de l'iPhone de l'organisateur.
+CREATE TABLE IF NOT EXISTS phone_sends(
+  campaign_id INTEGER NOT NULL, kind TEXT NOT NULL, user_id INTEGER NOT NULL,
+  sent_at REAL NOT NULL, PRIMARY KEY(campaign_id, kind, user_id));
 CREATE TABLE IF NOT EXISTS products(
   id INTEGER PRIMARY KEY, campaign_id INTEGER NOT NULL REFERENCES campaigns(id),
   name TEXT NOT NULL, unit TEXT NOT NULL DEFAULT 'kg',
@@ -127,5 +135,11 @@ def init() -> None:
     # Base créée avant les liens personnels.
     if "key_hash" not in [r["name"] for r in con.execute("PRAGMA table_info(users)")]:
         con.execute("ALTER TABLE users ADD COLUMN key_hash TEXT NOT NULL DEFAULT ''")
+    # Lien personnel relisible : le même peut être renvoyé à chaque étape.
+    if "link_key" not in [r["name"] for r in con.execute("PRAGMA table_info(users)")]:
+        con.execute("ALTER TABLE users ADD COLUMN link_key TEXT NOT NULL DEFAULT ''")
+    # 0 = tout le monde.
+    if "audience_id" not in [r["name"] for r in con.execute("PRAGMA table_info(campaigns)")]:
+        con.execute("ALTER TABLE campaigns ADD COLUMN audience_id INTEGER NOT NULL DEFAULT 0")
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_key ON users(key_hash) WHERE key_hash<>''")
     con.close()

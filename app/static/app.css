@@ -104,3 +104,4 @@ main:has(#live){padding-bottom:2rem}.ask-mail{border:2px solid var(--primary)}
 nav.tabs{grid-template-columns:repeat(3,1fr)}
 .bigcode{font-size:2.5rem;line-height:1.2;letter-spacing:.2em;text-indent:.2em;text-align:center;font-variant-numeric:tabular-nums}.ask-back{border:2px solid var(--primary)}
 .top nav .btn:has(.bubble){position:relative}.bubble{position:absolute;top:-.375rem;right:-.375rem;min-width:1.125rem;padding:0 .25rem;border-radius:1rem;background:var(--primary);color:var(--primary-foreground);font-size:.6875rem;line-height:1.125rem;text-align:center}
+.picks{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:.5rem 1rem}.picks legend{margin-bottom:.5rem;font-size:.875rem;font-weight:500}.guide ol{list-style:decimal;padding-left:1.4rem}.guide ul{list-style:disc;padding-left:1.1rem}.guide li{margin:.6rem 0}.guide code{overflow-wrap:anywhere;font-size:.875em}

@@ -9,6 +9,7 @@
   <p class="muted">{% if not mail_ready %}L'e-mail n'est pas encore configuré : renseigne MAIL_MODE et la boîte d'envoi dans le fichier .env.{% elif config.MAIL_MODE == 'console' %}E-mail en mode essai : rien n'est vraiment envoyé.{% else %}E-mail : {{ config.MAIL_FROM }}.{% endif %}
   {% if mode != 'email' %}<br>SMS : {% if config.SMS_MODE != 'ovh' %}mode essai, rien n'est vraiment envoyé.{% else %}{{ spent }} sur 30 jours, environ {{ (spent * config.SMS_PRICE * 100)|round|int|euros }}.{% endif %} {% if config.OVH_SENDER %}Ils partent au nom de {{ config.OVH_SENDER }}.{% else %}Ils partent d'un numéro à 5 chiffres, sans lien possible.{% endif %}{% endif %}</p>
 </section></article>
+<article class="card"><header><h2>SMS depuis ton iPhone</h2><p>{% if by_phone() %}Actif : tu envoies les messages de ton propre numéro, avec le lien personnel de chacun.{% else %}Envoie les messages de ton propre numéro, avec le lien personnel de chacun.{% endif %}</p></header><section><a class="btn" data-variant="outline" href="/admin/iphone">{{ 'Clé, raccourci et textes' if by_phone() else 'Configurer' }}</a></section></article>
 {% for m in messages %}<article class="card" id="{{ m.key }}"><header><h2>{{ m.title }}</h2>
   <p>{{ m.when }}</p></header>
 <section class="stack"><form method="post" action="/admin/sms" class="stack">

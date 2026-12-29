@@ -1,7 +1,7 @@
 """Accès sans e-mail, téléphone ni mot de passe.
 
 Un lien d'invitation, commun au groupe, permet d'entrer avec un simple prénom. Chacun peut ensuite
-créer son lien personnel pour revenir depuis un autre appareil. Seule son empreinte est gardée.
+créer son lien personnel pour revenir depuis un autre appareil. Il reste le même jusqu'à son remplacement.
 Sans ce lien, « C'est moi » demande à l'admin de rouvrir le compte sur le nouvel appareil.
 """
 import hmac
@@ -53,7 +53,7 @@ def _same(name: str) -> str:
     return "".join(ch for ch in flat if ch.isalnum())
 
 
-def _clean(name: str) -> str:
+def clean(name: str) -> str:
     return " ".join("".join(ch for ch in name if ch.isprintable()).split())[:40]
 
 
@@ -63,12 +63,12 @@ def _check(con, given: str) -> None:
         raise core.Refus("Ce lien d'invitation n'est plus valable.")
 
 
-def _named(con, name: str) -> list:
+def named(con, name: str) -> list:
     return [u for u in con.execute("SELECT * FROM users WHERE active=1") if _same(u["name"]) == _same(name)]
 
 
 def join(given: str, name: str) -> int:
-    name = _clean(name)
+    name = clean(name)
     if not any(ch.isalpha() for ch in name):
         raise core.Refus("Entre ton prénom.")
     now = time.time()
@@ -79,7 +79,7 @@ def join(given: str, name: str) -> int:
     with db.write() as con:
         _check(con, given)
         # Avant l'étape : qui a déjà commandé peut revenir même quand la commande est bouclée.
-        if same := _named(con, name):
+        if same := named(con, name):
             if len(same) == 1 and not same[0]["is_admin"]:
                 raise Taken(same[0]["name"])
             raise core.Refus(f"Il y a déjà « {name} » dans le groupe. Ajoute l'initiale de ton nom, "
@@ -90,6 +90,8 @@ def join(given: str, name: str) -> int:
         if con.execute("SELECT COUNT(*) FROM users WHERE active=1").fetchone()[0] >= MAX_PEOPLE:
             raise core.Refus("Le groupe est complet.")
         uid = con.execute("INSERT INTO users(name) VALUES(?)", (name,)).lastrowid
+        if c and c["audience_id"]:
+            con.execute("INSERT INTO audience_members VALUES(?,?)", (c["audience_id"], uid))
     _recent.append(now)
     return uid
 
@@ -101,7 +103,7 @@ def ask_back(given: str, name: str) -> str:
     secret, now = secrets.token_urlsafe(32), time.time()
     with db.write() as con:
         _check(con, given)
-        same = _named(con, _clean(name))
+        same = named(con, clean(name))
         if len(same) != 1 or same[0]["is_admin"]:
             raise core.Refus(f"Demande ton lien personnel à {config.ORGANIZER}.")
         con.execute("DELETE FROM claims WHERE created_at<?", (now - CLAIM_TTL,))
@@ -159,16 +161,18 @@ def cancel(secret: str | None) -> None:
         con.execute("DELETE FROM claims WHERE secret_hash=?", (auth.h(secret or ""),))
 
 
-def personal_link(uid: int) -> str:
-    """Nouveau lien personnel ; le précédent ne marche plus."""
-    key = secrets.token_urlsafe(24)
+def personal_link(uid: int, new: bool = False) -> str:
+    """Lien personnel, créé au besoin. `new` le remplace : le précédent ne marche plus."""
     with db.write() as con:
-        u = con.execute("SELECT is_admin FROM users WHERE id=? AND active=1", (uid,)).fetchone()
+        u = con.execute("SELECT is_admin, link_key FROM users WHERE id=? AND active=1", (uid,)).fetchone()
         if not u:
             raise core.Refus("Utilisateur introuvable.")
         if u["is_admin"]:
             raise core.Refus("Un admin se connecte toujours avec un code, jamais avec un lien.")
-        con.execute("UPDATE users SET key_hash=?, asked=1 WHERE id=?", (auth.h(key), uid))
+        key = u["link_key"]
+        if new or not key:
+            key = secrets.token_urlsafe(24)
+            con.execute("UPDATE users SET key_hash=?, link_key=?, asked=1 WHERE id=?", (auth.h(key), key, uid))
     return f"{config.BASE_URL}/acces/{key}"
 
 

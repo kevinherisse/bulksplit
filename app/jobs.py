@@ -30,7 +30,7 @@ def claim(con, cid: int, key: str, uid: int = 0) -> bool:
 
 def _message(c, key: str, user, cents: int = 0) -> tuple[str, str]:
     """(destinataire, texte), par SMS ou e-mail ; destinataire vide si injoignable."""
-    to = channels.contact(user)
+    to = channels.auto(user)
     return to, texts.build(key, user["name"], "@" in to, date=core.fr(core.window(c)[1]), retrait=core.fr(c["pickup"]),
                        montant=f"{cents // 100},{cents % 100:02d} euros" if cents else "")
 
@@ -42,8 +42,8 @@ def phase_messages(cid: int) -> list[tuple[str, str]]:
         if not c or c["id"] != cid or not claim(con, cid, c["phase"]):
             return []
         due = {s["id"]: s["total"] for s in core.shares(con, cid)}
-        users = [u for u in con.execute("SELECT * FROM users WHERE active=1").fetchall()
-                 if c["phase"] in ("ouverte", "ajustement") or u["id"] in due]
+        users = core.members(con, c) if c["phase"] in ("ouverte", "ajustement") else [
+            u for u in con.execute("SELECT * FROM users WHERE active=1").fetchall() if u["id"] in due]
     return [_message(c, c["phase"], u, due.get(u["id"], 0)) for u in users]
 
 
@@ -105,9 +105,7 @@ def auto_notice(con, c) -> str:
             return "soon"
         if not con.execute("SELECT 1 FROM products WHERE campaign_id=?", (c["id"],)).fetchone():
             return ""
-    if c["phase"] == "ajustement" and all(
-            core.fill(core.formats(con, p["id"]), core._total(con, p["id"]))["ok"]
-            for p in con.execute("SELECT id FROM products WHERE campaign_id=?", (c["id"],)).fetchall()):
+    if c["phase"] == "ajustement" and core.all_full(con, c["id"]):
         return ""                              # toutes les caisses tombent juste : rien à demander
     return "now" if time.time() - c["phase_at"] >= DELAY and OPEN <= now().hour < CLOSE else "soon"
 

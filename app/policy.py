@@ -69,6 +69,9 @@ def blocks(source: str | None = None) -> list[tuple[str, object]]:
         "mois": _s(months(), "mois", "mois"), "jours": _s(session_days(), "jour", "jours"),
         "paiement": f"Si tu règles avec {config.PAY_NAME}, tu quittes ce site et ses propres règles "
                     "s'appliquent." if config.PAY_URL else ""}
+    if channels.by_phone():
+        values["coordonnees"] = "ton numéro ou ton adresse e-mail"
+        values["envoi"] += f". Les SMS peuvent aussi partir du téléphone de {config.ORGANIZER}"
     if invite.token():
         values["coordonnees"] += " si tu l'as donné" + ("e" if m == "email" else "")
     out: list[tuple[str, object]] = []
