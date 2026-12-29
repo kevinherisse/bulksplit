@@ -729,8 +729,8 @@ def a_iphone_key(request: Request, action: str = Form(""), user=Depends(admin)):
 @app.get("/admin/iphone/raccourci")
 def iphone_file(user=Depends(admin)):
     """Raccourci signé sur un Mac, sans clé dedans : l'iPhone la demande à l'installation."""
-    return FileResponse(HERE / "raccourci" / "adelfruite.shortcut", media_type="application/octet-stream",
-                        filename="Adelfruite SMS.shortcut")
+    return FileResponse(HERE / "raccourci" / "bulksplit.shortcut", media_type="application/octet-stream",
+                        filename="Bulksplit.shortcut")
 
 
 def sms_link(request: Request, number: str, text: str) -> str:

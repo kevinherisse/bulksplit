@@ -86,7 +86,7 @@ Sur iPhone, l'onglet « SMS » donne à chaque admin sa propre clé et un raccou
 
 - Tout passe par `POST /api/sms`, en JSON : `{}` donne les campagnes, `{"campagne"}` les messages, `{"campagne", "etape"}` les SMS, `{"envoye"}` note un envoi.
 - **Android, ou sans rien installer** : dans « Campagne », « Écrire à… » ouvre chaque SMS tout prêt dans l'appli de messages. Il reste à appuyer sur Envoyer.
-- Le raccourci est écrit en [Cherri](https://cherrilang.org) dans `raccourci/`. Change l'adresse du site, compile avec `cherri adelfruite.cherri --skip-sign`, signe sur un Mac avec `signer-sur-mac.sh`, puis remplace `app/raccourci/adelfruite.shortcut`. Il ne contient aucune clé.
+- Le raccourci est écrit en [Cherri](https://cherrilang.org) dans `raccourci/`. Change l'adresse du site, compile avec `cherri bulksplit.cherri --skip-sign`, signe sur un Mac avec `signer-sur-mac.sh`, puis remplace `app/raccourci/bulksplit.shortcut`. Il ne contient aucune clé.
 - La clé ne change ni les étapes ni les commandes, mais elle lit les numéros et les liens des personnes à prévenir. Ne partage pas le raccourci.
 
 ### E-mail

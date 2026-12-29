@@ -1,4 +1,4 @@
-#define name Adelfruité SMS
+#define name Bulksplit
 #define color green
 #define glyph messageBubbles
 #include 'actions/web'
