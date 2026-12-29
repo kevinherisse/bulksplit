@@ -11,13 +11,14 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='18' r='12' fill='%23ee7d1a'/><path d='M16 8c1-5 6-6 9-5-1 4-5 6-9 5' fill='%232f6b3f'/></svg>">
 <link rel="stylesheet" href="/static/basecoat-1.5.2.min.css">
 <link rel="stylesheet" href="/static/app.css">
+{% block head %}{% endblock %}
 </head>
 <body>
 {% if user %}
 <header class="top">
   <a class="brand" href="/"><i></i><span>{{ site_name.partition(' ')[0] }} <span class="nom">{{ site_name.partition(' ')[2] }}</span></span></a>
   <nav>
-    {% if user.is_admin or tab %}<a class="btn" data-variant="ghost" data-size="sm" href="{{ '/' if tab else '/admin' }}">{{ 'Retour' if tab else 'Gérer' }}</a>{% endif %}
+    {% if user.is_admin or tab %}<a class="btn" data-variant="ghost" data-size="sm" href="{{ '/' if tab else '/admin' }}">{{ 'Retour' if tab else 'Gérer' }}{% if user.is_admin and not tab and waiting() %} <span class="bubble" role="img" aria-label="{{ waiting()|length }} en attente">{{ waiting()|length }}</span>{% endif %}</a>{% endif %}
     {% if not tab %}<a class="btn" data-variant="ghost" data-size="sm" href="/moi">Compte</a>{% endif %}
     <form method="post" action="/deconnexion" {% if not user.key_hash and not user.phone and not user.email %}data-confirm="Sans lien personnel, tu ne pourras pas revenir sur ta commande. Crée-le d'abord dans « Compte ». Quitter quand même ?"{% endif %}><button class="btn" data-variant="ghost" data-size="sm">Quitter</button></form>
   </nav>

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block head %}{% if step == 'wait' %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
 {% block main %}
 <section class="login">
   <p class="brand big"><i></i><span>{{ site_name.partition(' ')[0] }} <span class="nom">{{ site_name.partition(' ')[2] }}</span></span></p>
@@ -12,6 +13,22 @@
       <button class="btn" data-size="lg">Voir la commande</button>
       <p class="muted">Seul {{ config.ORGANIZER }} voit qui commande quoi.</p>
     </form></section>
+  {% elif step == 'taken' %}
+    <header><h2>{{ known }}, c'est toi ?</h2><p>Il y a déjà « {{ known }} » dans le groupe.</p></header>
+    <section class="stack"><form method="post" action="/rejoindre/{{ token }}/moi" class="stack"><input type="hidden" name="name" value="{{ known }}">
+      <button class="btn" data-size="lg">C'est moi</button><p class="muted">{{ config.ORGANIZER }} confirme, puis tu retrouves ta commande ici.</p></form>
+      <form method="post" action="/rejoindre/{{ token }}" class="stack">
+      <div class="field"><label for="name">Quelqu'un d'autre ? Ajoute l'initiale de ton nom</label>
+        <input class="input" id="name" name="name" autocomplete="off" maxlength="40" placeholder="{{ known }} B" required></div>
+      <button class="btn" data-variant="outline">Continuer</button></form></section>
+  {% elif step == 'wait' %}
+    <header><h2>Envoie ce code à {{ config.ORGANIZER }}</h2><p>En privé, pour confirmer que c'est bien toi. Ta commande s'ouvrira ici dès son accord.</p></header>
+    <section class="stack"><strong class="bigcode">{{ claim.code }}</strong>
+      <button class="btn" data-size="lg" data-share="Salut, c'est {{ claim.name }} ! Je voudrais retrouver ma commande. Mon code : {{ claim.code }}" data-done="Message copié">Envoyer le code</button>
+      <p class="muted" role="status">Tu peux fermer cette page et revenir plus tard avec le lien du groupe, sur ce même appareil. Le code est valable 24 h.</p>
+      <form method="post" action="/retour/annuler" class="stack"><button class="btn" data-variant="ghost" data-size="sm">Annuler</button></form></section>
+  {% elif step == 'refused' %}
+    <header><h2>Demande terminée</h2><p>Elle a expiré ou n'a pas été acceptée. Vois directement avec {{ config.ORGANIZER }}, ou rouvre le lien du groupe pour recommencer.</p></header>
   {% elif step == 'back' %}
     <header><h2>Re-bonjour {{ owner.name }} !</h2><p>Tu vas retrouver ta commande sur cet appareil.</p></header>
     <section><form method="post" class="stack"><button class="btn" data-size="lg">Continuer</button></form></section>

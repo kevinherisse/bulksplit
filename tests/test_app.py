@@ -923,6 +923,73 @@ def test_join_limits(base, monkeypatch):
         invite.join(t, "Dora")
 
 
+def test_its_me(base, monkeypatch):
+    invite._recent.clear()
+    invite.renew()
+    path, uid = "/rejoindre/" + invite.token(), invite.join(invite.token(), "Zoé")
+    take(uid, 2)
+    with db.write() as con:                                   # même commande bouclée, on peut revenir
+        con.execute("UPDATE campaigns SET phase='paiement'")
+    with TestClient(main.app) as boss, TestClient(main.app) as web, TestClient(main.app) as thief:
+        boss.cookies.set(main.COOKIE, auth.check_code("+33600000000", code_of("+33600000000")))
+        assert "C'est moi" in web.post(path, data={"name": "zoe"}).text
+        assert "Envoie ce code" in web.post(path + "/moi", data={"name": "Zoé"}).text
+        web.post(path + "/moi", data={"name": "Zoé"})
+        thief.post(path + "/moi", data={"name": "Zoé"})
+        mine, other = invite.waiting()                        # double appui : une seule demande
+        assert mine["code"] in web.get(path).text and other["code"] not in web.get("/retour").text
+        assert web.get("/", follow_redirects=False).status_code == 303                 # rien d'ouvert
+        text = boss.get("/admin/utilisateurs").text
+        assert mine["code"] in text and other["code"] in text
+        # Un membre ne peut pas accepter sa propre demande.
+        web.post(f"/admin/retour/{mine['id']}", data={"action": "oui"})
+        assert len(invite.waiting()) == 2
+        boss.post(f"/admin/retour/{mine['id']}", data={"action": "oui"})
+        assert "Envoie ce code" in thief.get("/retour").text                           # l'autre attend toujours
+        secret = web.cookies[main.ASK]
+        assert "2 kg" in web.get("/retour").text
+        assert invite.come_back(secret) is None                                        # une seule fois
+        boss.post(f"/admin/retour/{other['id']}", data={"action": "non"})
+        assert thief.get("/retour").status_code == 404 and "Connexion" in thief.get("/").text
+        assert boss.post(f"/admin/retour/{other['id']}", data={"action": "oui"}).status_code == 409
+        assert q("SELECT COUNT(*) FROM users WHERE name LIKE 'Zo%'") == 1
+        # Annuler, puis lien du groupe remplacé.
+        thief.post(path + "/moi", data={"name": "Zoé"})
+        thief.post("/retour/annuler")
+        assert invite.waiting() == []
+        invite.renew()
+        assert thief.post(path + "/moi", data={"name": "Zoé"}).status_code == 404
+
+
+def test_its_me_limits(base, monkeypatch):
+    invite._recent.clear()
+    invite.renew()
+    t = invite.token()
+    uid = invite.join(t, "Zoé")
+    main.save_user("Chef", "0611111111", True)
+    with pytest.raises(core.Refus) as e:                      # jamais pour un admin
+        invite.join(t, "Chef")
+    assert not isinstance(e.value, invite.Taken)
+    with pytest.raises(core.Refus):
+        invite.ask_back(t, "Chef")
+    keys = [invite.ask_back(t, "Zoé") for _ in range(invite.MAX_CLAIMS)]
+    with pytest.raises(core.Refus, match="Trop"):
+        invite.ask_back(t, "Zoé")
+    invite.answer(invite.asking(keys[0])["id"], True)
+    with db.write() as con:                                   # devenu admin entre-temps
+        con.execute("UPDATE users SET is_admin=1 WHERE id=?", (uid,))
+    assert invite.come_back(keys[0]) is None
+    with db.write() as con:
+        con.execute("UPDATE users SET is_admin=0 WHERE id=?", (uid,))
+        con.execute("UPDATE claims SET created_at=created_at-90000")
+    assert invite.come_back(keys[0]) is None and invite.asking(keys[1]) is None
+    invite.ask_back(t, "Zoé")                                 # les demandes expirées ne comptent plus
+    with db.write() as con:
+        con.execute("DELETE FROM orders")
+    privacy.erase(uid)
+    assert q("SELECT COUNT(*) FROM claims") == 0
+
+
 def test_silent_members(base, monkeypatch):
     invite._recent.clear()
     invite.renew()

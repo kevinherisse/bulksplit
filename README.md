@@ -71,6 +71,7 @@ Dans « Utilisateurs », crée le lien d'invitation et colle-le dans votre discu
 
 - Qui a le lien peut entrer tant que la commande est ouverte. S'il circule trop, remplace-le : les inscrits gardent leur accès.
 - Un prénom déjà pris est refusé, pour que personne ne prenne la place d'un autre.
+- Nouveau téléphone, lien personnel perdu ? « C'est moi » affiche un code à t'envoyer. Tu acceptes dans « Utilisateurs » si c'est bien cette personne, et sa commande s'ouvre sur son appareil.
 - Un lien personnel ouvre le compte de quelqu'un, comme une clé. Seule son empreinte est enregistrée, et il n'ouvre jamais un compte admin.
 - Sans contact, pas de rappel automatique : le bouton « Partager dans votre discussion » prépare le message.
 

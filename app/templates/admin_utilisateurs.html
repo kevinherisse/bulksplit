@@ -8,6 +8,8 @@
   <button class="btn" data-variant="outline">{{ 'Enregistrer' if u else 'Ajouter' }}</button></form>{% endmacro %}
 {% block panel %}
 <div class="intro"><h1>Utilisateurs</h1></div>
+{% for r in waiting() %}<article class="card ask-back"><header><h2>{{ r.name }} veut revenir</h2><p>Accepte seulement si {{ r.name }} t'a envoyé ce code : <strong>{{ r.code }}</strong>. L'appareil qui l'affiche ouvrira sa commande.</p></header>
+<section><form method="post" action="/admin/retour/{{ r.id }}" class="acts"><button class="btn" name="action" value="oui">Accepter</button><button class="btn" data-variant="outline" name="action" value="non">Refuser</button></form></section></article>{% endfor %}
 <article class="card"><header><h2>Inviter le groupe</h2><p>{% if invite_url %}Un seul lien pour tout le monde : chacun donne son prénom et commande. Ni e-mail, ni numéro, ni code.{% else %}Crée un lien à coller dans votre discussion. Chacun donne son prénom et commande : ni e-mail, ni numéro, ni code.{% endif %}</p></header><section class="stack">
   {% if invite_url %}<strong class="url">{{ invite_url }}</strong>
   <button class="btn" data-share="{{ share or 'Salut ! Voici le lien pour nos commandes groupées : ' ~ invite_url }}">Partager l'invitation</button>

@@ -15,6 +15,7 @@ from .core import Refus
 
 HERE = Path(__file__).parent
 COOKIE = "bulksplit"
+ASK = "bulksplit_retour"      # appareil qui attend la réponse à « C'est moi »
 
 
 @asynccontextmanager
@@ -60,7 +61,8 @@ def jour(iso: str) -> str:
 tpl.env.filters |= {"euros": euros, "jour": jour,
                     "iban": lambda s: " ".join(re.findall(".{1,4}", s.replace(" ", "")))}
 tpl.env.globals |= {"PHASES": core.PHASES, "LABELS": core.LABELS, "WINDOWS": core.WINDOWS,
-                    "window": core.window, "pay_link": core.pay_link, "closed_reason": core.closed_reason, "config": config}
+                    "window": core.window, "pay_link": core.pay_link, "closed_reason": core.closed_reason, "config": config,
+                    "waiting": invite.waiting}
 
 
 class NeedLogin(Exception):
@@ -201,6 +203,8 @@ def link_use(request: Request, link: str):
 def join_page(request: Request, token: str):
     if auth.user_for(request.cookies.get(COOKIE)):
         return RedirectResponse("/", 303)
+    if invite.asking(request.cookies.get(ASK)):
+        return RedirectResponse("/retour", 303)
     ok = invite.valid(token)
     return page(request, "rejoindre.html", 200 if ok else 404, step="join" if ok else "dead")
 
@@ -213,9 +217,54 @@ def join(request: Request, token: str, name: str = Form("")):
         return page(request, "rejoindre.html", 404, step="dead")
     try:
         uid = invite.join(token, name)
+    except invite.Taken as e:
+        return page(request, "rejoindre.html", 409, step="taken", known=str(e), token=token)
     except Refus as e:
         return page(request, "rejoindre.html", 409, step="join", error=str(e), first_name=name)
     return signed_in(auth.open_session(uid))
+
+
+@app.post("/rejoindre/{token}/moi", response_class=HTMLResponse)
+def ask_back(request: Request, token: str, name: str = Form("")):
+    if auth.user_for(request.cookies.get(COOKIE)):
+        return RedirectResponse("/", 303)
+    r = RedirectResponse("/retour", 303)
+    if invite.asking(request.cookies.get(ASK)):          # double appui : une seule demande
+        return r
+    if not invite.valid(token):
+        return page(request, "rejoindre.html", 404, step="dead")
+    try:
+        secret = invite.ask_back(token, name)
+    except Refus as e:
+        return page(request, "rejoindre.html", 409, step="join", error=str(e), first_name=name)
+    r.set_cookie(ASK, secret, max_age=invite.CLAIM_TTL, httponly=True, samesite="lax",
+                 secure=config.BASE_URL.startswith("https"))
+    return r
+
+
+@app.get("/retour", response_class=HTMLResponse)
+def back_page(request: Request):
+    """Attente de la réponse ; la page se recharge seule et ouvre la commande une fois acceptée."""
+    if auth.user_for(request.cookies.get(COOKIE)):
+        return RedirectResponse("/", 303)
+    secret = request.cookies.get(ASK)
+    claim = invite.asking(secret)
+    if claim and not claim["ok"]:
+        return page(request, "rejoindre.html", step="wait", claim=claim)
+    if claim and (uid := invite.come_back(secret)):
+        r = signed_in(auth.open_session(uid))
+    else:
+        r = page(request, "rejoindre.html", 404, step="refused")
+    r.delete_cookie(ASK)
+    return r
+
+
+@app.post("/retour/annuler")
+def back_cancel(request: Request):
+    invite.cancel(request.cookies.get(ASK))
+    r = RedirectResponse(invite.url() or "/connexion", 303)
+    r.delete_cookie(ASK)
+    return r
 
 
 @app.get("/acces/{key}", response_class=HTMLResponse)
@@ -713,6 +762,11 @@ def a_user_link(request: Request, uid: int, user=Depends(admin)):
 @app.post("/admin/invitation")
 def a_invite(request: Request, action: str = Form(""), user=Depends(admin)):
     return act(request, user, "utilisateurs", invite.disable if action == "off" else invite.renew)
+
+
+@app.post("/admin/retour/{claim}")
+def a_back(request: Request, claim: int, action: str = Form(""), user=Depends(admin)):
+    return act(request, user, "utilisateurs", invite.answer, claim, action == "oui")
 
 
 @app.post("/admin/utilisateur/{uid}/retirer")

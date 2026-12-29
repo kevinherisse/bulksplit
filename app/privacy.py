@@ -86,7 +86,7 @@ def erase(uid: int) -> None:
                              "de retrait cochée, ou 7 jours après la date de retrait.")
         con.execute("UPDATE users SET name='Ancien membre', phone=NULL, email='', channel='sms',"
                     " key_hash='', is_admin=0, active=0 WHERE id=?", (uid,))
-        for table in ("sessions", "logins", "email_codes"):
+        for table in ("sessions", "logins", "email_codes", "claims"):
             con.execute(f"DELETE FROM {table} WHERE user_id=?", (uid,))
 
 
@@ -96,6 +96,7 @@ def purge() -> None:
     with db.write() as con:
         con.execute("DELETE FROM logins WHERE created_at<?", (now - 86400,))
         con.execute("DELETE FROM email_codes WHERE created_at<?", (now - 86400,))
+        con.execute("DELETE FROM claims WHERE created_at<?", (now - 86400,))
         con.execute("DELETE FROM sessions WHERE expires_at<?", (now,))
         con.execute("DELETE FROM sms_log WHERE created_at<?", (now - 40 * 86400,))
         last = core.current(con)

@@ -21,6 +21,11 @@ CREATE TABLE IF NOT EXISTS logins(
 CREATE TABLE IF NOT EXISTS sessions(
   token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
   expires_at REAL NOT NULL);
+-- « C'est moi » : un appareil demande à rouvrir un compte, l'admin accepte (ok = 1) ou refuse.
+CREATE TABLE IF NOT EXISTS claims(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
+  secret_hash TEXT NOT NULL UNIQUE, code TEXT NOT NULL, created_at REAL NOT NULL,
+  ok INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS sms_texts(key TEXT PRIMARY KEY, text TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sms_log(
   id INTEGER PRIMARY KEY, created_at REAL NOT NULL, parts INTEGER NOT NULL DEFAULT 1,
