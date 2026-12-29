@@ -6,12 +6,12 @@
   <div class="card">
   {% if step == 'add' %}
     <header><h2>{{ user.name }}, une commande de plus ?</h2><p>{{ config.ORGANIZER }} t'invite à « {{ c.name }} ».</p></header>
-    <section><form method="post" class="stack">{% if error %}<div class="alert" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div>{% endif %}
+    <section><form method="post" class="stack">{% if error %}<div class="alert" data-variant="destructive" role="alert"><strong>{{ error|colle }}</strong></div>{% endif %}
       <button class="btn" data-size="lg">Rejoindre cette commande</button><a class="btn" data-variant="ghost" href="/">Pas maintenant</a></form></section>
   {% elif step == 'join' %}
     <header><h2>Bienvenue !</h2><p>{{ config.ORGANIZER }} t'invite à la commande « {{ c.name }} ». Ton prénom suffit : pas de mot de passe, pas d'e-mail.</p></header>
     <section><form method="post" class="stack">
-      {% if error %}<div class="alert" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div>{% endif %}
+      {% if error %}<div class="alert" data-variant="destructive" role="alert"><strong>{{ error|colle }}</strong></div>{% endif %}
       <div class="field"><label for="name">Ton prénom</label>
         <input class="input" id="name" name="name" autocomplete="given-name" maxlength="40" value="{{ first_name or '' }}" required autofocus></div>
       <div class="field"><label for="phone">Ton numéro (facultatif)</label>

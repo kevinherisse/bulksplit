@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block main %}
-{% if error %}<div class="alert notice" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div>{% endif %}
+{% if error %}<div class="alert notice" data-variant="destructive" role="alert"><strong>{{ error|colle }}</strong></div>{% endif %}
 <div class="intro"><h1>Tes commandes</h1></div>
 <div class="picks-list">{% for o in orders %}{% set c, mine = o.c, o.mine %}{% set closed = closed_reason(c) %}{% set todo = o.products|rejectattr('ok')|list|length %}
 <a class="pick" href="/?c={{ c.id }}"><span><strong>{{ c.name }}</strong>

@@ -6,7 +6,7 @@
   {% if key %}
     <header><h2>Bienvenue !</h2><p>Crée ton compte d'organisateur. Tu pourras ensuite inviter les autres.</p></header>
     <section><form method="post" action="/installation" class="stack">
-      {% if error %}<div class="alert" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div>{% endif %}
+      {% if error %}<div class="alert" data-variant="destructive" role="alert"><strong>{{ error|colle }}</strong></div>{% endif %}
       <input type="hidden" name="cle" value="{{ key }}">
       <div class="field"><label for="name">Ton prénom</label>
         <input class="input" id="name" name="name" autocomplete="given-name" maxlength="40" value="{{ first_name or '' }}" required autofocus></div>
@@ -17,7 +17,7 @@
     </form></section>
   {% else %}
     <header><h2>Site en cours d'installation</h2><p>Pour créer le premier compte, ouvre le lien affiché dans les journaux du serveur au démarrage.</p></header>
-    {% if error %}<section><div class="alert" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div></section>{% endif %}
+    {% if error %}<section><div class="alert" data-variant="destructive" role="alert"><strong>{{ error|colle }}</strong></div></section>{% endif %}
   {% endif %}
   </div>
 </section>

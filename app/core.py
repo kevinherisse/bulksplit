@@ -129,6 +129,7 @@ def formats(con, pid: int) -> dict[int, int]:
 
 WHOLE = (100, 100, "")                 # pas d'une unité entière : (pas, base, sous-unité)
 BIG = {"g": "kg", "ml": "L"}
+NB = "\u00a0"                          # espace insécable : un nombre reste avec son unité
 BIG_NAMES = {"g": ("kg", "kilo", "kilos"), "ml": ("l", "litre", "litres")}
 MOST = 99                              # au plus, par personne et par produit : 99 kg, 99 paquets…
 
@@ -148,7 +149,7 @@ def measure(n: int, p) -> tuple[str, str]:
 
 
 def amount(n: int, p) -> str:
-    return " ".join(measure(n, p))
+    return NB.join(measure(n, p))
 
 
 def scale(p) -> tuple[str, int]:
@@ -172,8 +173,8 @@ def parse_qty(typed: str, p) -> tuple[int, bool]:
         raise Refus(f"{p['name']} : écris juste un nombre, en {unit}." + (" Exemple : 1,5." if p["step"] % per else ""))
     parts = int(found[1] + (found[2] or "").ljust(3, "0")) * per          # en millièmes de g, de ml ou de centième
     if parts > MOST * p["base"] * 1000:
-        hint = f"Pour {found[1]} {p['sub']}, écris {_decimal(int(found[1]), 1000)}." if per == 1000 else f"Au plus {amount(MOST * p['base'] // p['step'], p)}."
-        raise Refus(f"{p['name']} : {found[0]} {unit}, c'est trop. {hint}")
+        hint = f"Pour {found[1]}{NB}{p['sub']}, écris {_decimal(int(found[1]), 1000)}." if per == 1000 else f"Au plus {amount(MOST * p['base'] // p['step'], p)}."
+        raise Refus(f"{p['name']} : {found[0]}{NB}{unit}, c'est trop. {hint}")
     step = p["step"] * 1000
     n = (2 * parts + step) // (2 * step)
     return (max(1, n) if parts else 0), n * step == parts
@@ -182,14 +183,14 @@ def parse_qty(typed: str, p) -> tuple[int, bool]:
 def progress(n: int, goal: int, p) -> str:
     """« 5/9 kg », « 300/600 g » ou « 450 g/1,8 kg »."""
     (a, ua), (b, ub) = measure(n, p), measure(goal, p)
-    return f"{a}/{b} {ub}" if ua == ub or not n else f"{a} {ua}/{b} {ub}"
+    return f"{a}/{b}{NB}{ub}" if ua == ub or not n else f"{a}{NB}{ua}/{b}{NB}{ub}"
 
 
 def lots(p) -> str:
     """Tailles des lots : « Lots de 2, 6 ou 9 kg », « Lot de 900 g »."""
     sizes = [measure(k * p["base"] // p["step"], p) for k, _ in p["formats"]]
     same = len({u for _, u in sizes}) == 1
-    words = [n if same and i < len(sizes) - 1 else f"{n} {u}" for i, (n, u) in enumerate(sizes)]
+    words = [n if same and i < len(sizes) - 1 else f"{n}{NB}{u}" for i, (n, u) in enumerate(sizes)]
     text = " ou ".join(filter(None, [", ".join(words[:-1]), words[-1]]))
     return f"{'Lot' if len(words) == 1 else 'Lots'} de {text}"
 

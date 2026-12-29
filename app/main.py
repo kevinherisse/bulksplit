@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import re
 from contextlib import asynccontextmanager
 from datetime import date
@@ -45,8 +46,21 @@ app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 tpl = Jinja2Templates(directory=HERE / "templates")
 
 
+# Dans l'adresse des fichiers statiques : après une mise à jour, le téléphone recharge les nouveaux.
+VERSION = hashlib.sha256(b"".join(f.read_bytes() for f in sorted((HERE / "static").iterdir()))).hexdigest()[:10]
+
+
+def colle(text: str) -> str:
+    """Le même texte, avec un espace insécable entre un nombre et son unité : « (300 g) » ne se coupe plus."""
+    return re.sub(r"(?<=\d) (?=(?:kg|g|mg|ml|cl|l|€|pièces?|pots?|lots?)\b|€)", core.NB, text or "", flags=re.I)
+
+
+def nombre(cents: int) -> str:
+    return f"{cents // 100},{cents % 100:02d}"
+
+
 def euros(cents: int) -> str:
-    return f"{cents // 100},{cents % 100:02d} €"
+    return f"{nombre(cents)}{core.NB}€"
 
 
 def jour(iso: str) -> str:
@@ -56,9 +70,9 @@ def jour(iso: str) -> str:
         return ""
 
 
-tpl.env.filters |= {"euros": euros, "qte": core.amount, "champ": core.field, "jour": jour,
+tpl.env.filters |= {"euros": euros, "nombre": nombre, "colle": colle, "qte": core.amount, "champ": core.field, "jour": jour,
                     "iban": lambda s: " ".join(re.findall(".{1,4}", s.replace(" ", "")))}
-tpl.env.globals |= {"PHASES": core.PHASES, "titre": core.title, "step_form": core.step_form, "progress": core.progress, "lots": core.lots, "LABELS": core.LABELS, "WINDOWS": core.WINDOWS,
+tpl.env.globals |= {"VERSION": VERSION, "PHASES": core.PHASES, "titre": core.title, "step_form": core.step_form, "progress": core.progress, "lots": core.lots, "LABELS": core.LABELS, "WINDOWS": core.WINDOWS,
                     "window": core.window, "pay_link": core.pay_link, "pay_filled": core.pay_filled, "closed_reason": core.closed_reason, "config": config,
                     "waiting": invite.waiting}
 

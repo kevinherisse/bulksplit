@@ -4,10 +4,25 @@ from datetime import datetime
 import threading
 
 import pytest
-from fastapi.testclient import TestClient
+from fastapi import testclient
 from PIL import Image
 
 from app import audience, auth, config, core, db, invite, iphone, jobs, look, mail, main, policy, privacy
+
+
+def plain(text: str) -> str:
+    return text.replace("&nbsp;", " ").replace("\u00a0", " ")
+
+
+class TestClient(testclient.TestClient):
+    """Lit les espaces insécables comme des espaces simples. `test_numbers_stay_with_their_unit` les vérifie, eux."""
+    __test__ = False
+
+    def send(self, *args, **kw):
+        r = super().send(*args, **kw)
+        if "text/html" in r.headers.get("content-type", ""):
+            r.raw_text, r._text = r.text, plain(r.text)
+        return r
 
 
 @pytest.fixture
@@ -349,7 +364,7 @@ def test_site_name_from_environment(base, monkeypatch):
         web.cookies.set(main.COOKIE, auth.open_session(1))
         html = web.get("/").text
         assert "<title>Les fruits du quartier</title>" in html
-        assert "<h1>Commande «\u00a0Test\u00a0»</h1>" in html
+        assert "<h1>Commande « Test »</h1>" in html
 
 
 def test_guess_look():
@@ -407,7 +422,7 @@ def test_lots_wording_and_piles(base):
         html = web.get("/").text
         assert "<b>×2</b>" in html and html.count('class="me"') == 5 and "Lot de 9 kg" in html
         assert "aisse" not in html
-    f = lambda sizes, step, unit="kg": core.lots({"formats": [(k, 1) for k in sizes], "unit": unit, **dict(zip(("step", "base", "sub"), step))})
+    f = lambda sizes, step, unit="kg": plain(core.lots({"formats": [(k, 1) for k in sizes], "unit": unit, **dict(zip(("step", "base", "sub"), step))}))
     assert f([2, 6, 9], (500, 1000, "g")) == "Lots de 2, 6 ou 9 kg" and f([1], (450, 900, "g"), "lot") == "Lot de 900 g"
     assert f([1, 4], (250, 500, "g"), "paquet") == "Lots de 500 g ou 2 kg" and f([1, 4], core.WHOLE, "paquet") == "Lots de 1 ou 4 paquet"
 
@@ -1035,9 +1050,9 @@ def test_upgrade_drops_ovh_leftovers(tmp_path, monkeypatch):
 def test_part_in_grams(base):
     lot = {"step": 150, "base": 600, "sub": "g", "unit": "lot"}
     half = {"step": 50, "base": 100, "sub": "", "unit": "paquet"}
-    assert [core.amount(n, lot) for n in (1, 4, 8, 7)] == ["150 g", "600 g", "1,2 kg", "1,05 kg"]
-    assert [core.amount(n, half) for n in (1, 2, 3)] == ["0,5 paquet", "1 paquet", "1,5 paquet"]
-    assert core.progress(2, 4, lot) == "300/600 g" and core.progress(2, 8, lot) == "300 g/1,2 kg"
+    assert [plain(core.amount(n, lot)) for n in (1, 4, 8, 7)] == ["150 g", "600 g", "1,2 kg", "1,05 kg"]
+    assert [plain(core.amount(n, half)) for n in (1, 2, 3)] == ["0,5 paquet", "1 paquet", "1,5 paquet"]
+    assert plain(core.progress(2, 4, lot)) == "300/600 g" and plain(core.progress(2, 8, lot)) == "300 g/1,2 kg"
     assert core.parse_step("kg", "250", "g", "") == (250, 1000, "g") and core.parse_step("L", "500", "ml", "") == (500, 1000, "ml")
     assert core.parse_step("lot", " 150 ", "g", "600") == (150, 600, "g") and core.parse_step("lot", "", "g", "") == core.WHOLE
     assert core.parse_step("kg", "0,5", "", "") == (50, 100, "")
@@ -1296,9 +1311,9 @@ def test_typed_quantity(base):
     for typed in ("abc", "-1", "1,5,2", "1e3", ",5", "²"):
         with pytest.raises(core.Refus, match="écris juste un nombre, en kg"):
             core.parse_qty(typed, G)
-    with pytest.raises(core.Refus, match="Pour 500 g, écris 0,5"):
+    with pytest.raises(core.Refus, match="Pour 500\u00a0g, écris 0,5"):
         core.parse_qty("500", G)
-    with pytest.raises(core.Refus, match="Au plus 99 pot"):
+    with pytest.raises(core.Refus, match="Au plus 99\u00a0pot"):
         core.parse_qty("9999999", C)
 
 
@@ -1330,7 +1345,7 @@ def test_typed_quantity_stops_at_a_full_lot(base):
     assert q("SELECT locked FROM products") == 0
     core.move_phase(1, "ouverte", 1)
     assert core.set_qty(2, 1, "4") == "" and q("SELECT locked FROM products") == 0
-    assert "complet avec 5 kg pour toi" in core.set_qty(1, 1, "12")
+    assert "complet avec 5 kg pour toi" in plain(core.set_qty(1, 1, "12"))
     assert (q("SELECT qty FROM orders WHERE user_id=1"), q("SELECT locked FROM products")) == (5, 1)
     with pytest.raises(core.Refus, match="déjà complet"):
         core.set_qty(2, 1, "0")
@@ -1383,3 +1398,23 @@ def test_pickup_place(base):
         assert "Adresse : 3 rue des Lilas." in invite.share_text({**c, "phase": "commandee"})
         core.edit_campaign(1, "T", {})                                                       # non précisée : gardée
         assert q("SELECT place FROM campaigns") == "3 rue des Lilas"
+
+
+def test_numbers_stay_with_their_unit(base):
+    """Ni « 9 kg », ni « 24,00 € / kg » ne se coupent en fin de ligne, sur aucune page."""
+    take(1, 9)
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, admin_session())
+        uid = q("SELECT id FROM users WHERE is_admin=1")
+        core.set_qty(uid, 1, "3")
+        core.add_product(1, "Confiture (300 g)", "pot", {1: 700}, note="Bocal de 50 cl")
+        pages = [web.get(u) for u in ("/", "/admin?c=1", "/admin/campagnes", "/admin/nouvelle?depuis=1")] + [web.post("/quantite", data={"product": 1, "qty": "2,4"})]
+        core.set_qty(uid, 1, "9")
+        core.move_phase(1, "ouverte", 1)
+        pages.append(web.get("/"))
+        core.move_phase(1, "ajustement", 1)
+        pages += [web.get("/"), web.get("/admin?c=1"), web.get("/admin/retrait?c=1")]
+        for r in pages:
+            seen = re.sub(r"<[^>]+>", "\n", r.raw_text)
+            assert r.status_code == 200 and not re.findall(r".*(?:\d (?:kg|g|L|ml|cl)\b|\d €|€ /).*", seen), r.url
+        assert "€&nbsp;/&nbsp;kg" in pages[0].raw_text and "2\u00a0kg" in pages[4].raw_text

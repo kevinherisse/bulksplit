@@ -1,5 +1,5 @@
-{% if error %}<div id="avis" class="alert notice" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div>
-{% elif notice %}<div id="avis" class="alert notice" role="status"><strong>{{ notice }}</strong></div>{% endif %}
+{% if error %}<div id="avis" class="alert notice" data-variant="destructive" role="alert"><strong>{{ error|colle }}</strong></div>
+{% elif notice %}<div id="avis" class="alert notice" role="status"><strong>{{ notice|colle }}</strong></div>{% endif %}
 {% if not c %}
 <div class="intro"><h1>Rien en cours</h1><p>La prochaine commande s'affichera ici{% if user.is_admin %}. <a href="/admin">En ouvrir une</a>{% endif %}.</p></div>
 {% else %}
@@ -20,7 +20,7 @@
 <section class="todo" aria-label="Lots à compléter">
   {% if todo %}<h2>{{ 'Un lot' if todo|length == 1 else todo|length ~ ' lots' }} à compléter</h2>
   <p>Touche un produit pour aider à le finir.</p>
-  <ul>{% for p in todo %}<li><a class="btn" data-variant="outline" href="#produit-{{ p.id }}"><span>{{ p.emoji }} {{ p.name }}</span><strong>+{{ p.missing|qte(p) }}</strong></a></li>{% endfor %}</ul>
+  <ul>{% for p in todo %}<li><a class="btn" data-variant="outline" href="#produit-{{ p.id }}"><span>{{ p.emoji }} {{ p.name|colle }}</span><strong>+{{ p.missing|qte(p) }}</strong></a></li>{% endfor %}</ul>
   {% else %}<h2>Tout tombe juste, bravo !</h2><p>Il n'y a plus rien à compléter.</p>{% endif %}
 </section>{% endif %}
 {% if c.phase in ('ouverte','ajustement') %}
@@ -38,7 +38,7 @@
 <article class="card mine" id="ma-part">
   <header><h2>Ta part</h2>{% if open %}<p>{% if mine %}C'est enregistré, rien d'autre à faire. {% endif %}Le total est une estimation, au meilleur prix pour la quantité du groupe. Il sera fixé quand les lots seront complets.</p>{% endif %}</header>
   <section>
-    {% if mine %}<ul class="lines">{% for l in mine.lines %}<li><span>{{ l.name }}, {{ l.qty|qte(l) }}{% if l.note %}<small class="note">{{ l.note }}</small>{% endif %}</span><span>{{ l.cents|euros }}</span></li>{% endfor %}
+    {% if mine %}<ul class="lines">{% for l in mine.lines %}<li><span>{{ l.name|colle }}, {{ l.qty|qte(l) }}{% if l.note %}<small class="note">{{ l.note|colle }}</small>{% endif %}</span><span>{{ l.cents|euros }}</span></li>{% endfor %}
       {% if mine.shipping %}<li><span>Frais de port</span><span>{{ mine.shipping|euros }}</span></li>{% endif %}
       <li class="sum"><span>Total</span><span>{{ mine.total|euros }}</span></li></ul>{% else %}<p class="muted">Rien pour l'instant.</p>{% endif %}
     {% if c.phase in ('paiement','commandee') %}
@@ -59,7 +59,7 @@
       {% if config.IBAN or config.WERO_PHONE or not config.PAY_URL %}
       <details class="other" id="autres" {% if not config.PAY_URL %}open{% endif %}><summary class="btn" data-variant="outline">{{ 'Virement ou espèces' if not config.WERO_PHONE else 'Virement, Wero ou espèces' }}</summary>
       <dl class="pay">
-        <div><dt>Montant</dt><dd>{{ mine.total|euros }}</dd><button type="button" class="btn" data-variant="outline" data-size="sm" data-copy="{{ mine.total|euros|replace(' €','') }}">Copier</button></div>
+        <div><dt>Montant</dt><dd>{{ mine.total|euros }}</dd><button type="button" class="btn" data-variant="outline" data-size="sm" data-copy="{{ mine.total|nombre }}">Copier</button></div>
         {% if config.IBAN %}<div><dt>Bénéficiaire</dt><dd>{{ config.IBAN_HOLDER }}</dd><button type="button" class="btn" data-variant="outline" data-size="sm" data-copy="{{ config.IBAN_HOLDER }}">Copier</button></div>
         <div><dt>IBAN</dt><dd>{{ config.IBAN|iban }}</dd><button type="button" class="btn" data-variant="outline" data-size="sm" data-copy="{{ config.IBAN|replace(' ','') }}">Copier</button></div>
         {% if config.BIC %}<div><dt>BIC (si ta banque le demande)</dt><dd>{{ config.BIC }}</dd><button type="button" class="btn" data-variant="outline" data-size="sm" data-copy="{{ config.BIC }}">Copier</button></div>{% endif %}{% endif %}

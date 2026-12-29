@@ -16,7 +16,7 @@ DEFAULT = """Ce site sert à passer des commandes groupées entre amis. Il ne co
 - Ton lien personnel, qui ouvre ton compte sans mot de passe.
 - Pour les organisateurs seulement, une adresse e-mail où recevoir leur code de connexion.
 - Tes quantités, le montant de ta part et si elle est réglée, pour passer et distribuer la commande. Le site ne voit jamais ta carte ni ton compte bancaire.
-- Un cookie de connexion, indispensable pour rester connecté {jours}. Si tu demandes à retrouver ton compte, un second cookie garde ta demande 24 heures au plus.
+- Un cookie de connexion, indispensable pour rester connecté {jours}. Si tu demandes à retrouver ton compte, un second cookie garde ta demande 24 heures au plus. Ton choix d'affichage clair ou sombre reste sur ton appareil.
 
 # Qui peut les voir
 Les organisateurs seulement. Les autres participants voient le total du groupe, jamais ton nom ni ta part.

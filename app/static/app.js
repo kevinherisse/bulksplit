@@ -175,3 +175,13 @@ if (volet) {
   }, true);
   addEventListener('pageshow', () => { volet.open = false; });
 }
+// Clair ou sombre, d'un appui. Revenir au réglage du téléphone, c'est de nouveau le suivre tout seul.
+const system = matchMedia('(prefers-color-scheme: dark)');
+document.querySelector('.theme')?.addEventListener('click', () => {
+  const dark = !document.documentElement.classList.contains('dark');
+  try { if (dark === system.matches) localStorage.removeItem('theme'); else localStorage.setItem('theme', dark ? 'dark' : 'light'); paint(); }
+  catch { document.documentElement.classList.toggle('dark', dark); }       // stockage bloqué : au moins pour cette page
+});
+system.addEventListener('change', paint);
+addEventListener('storage', paint);
+addEventListener('pageshow', e => { if (e.persisted) paint(); });

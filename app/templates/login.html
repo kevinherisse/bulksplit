@@ -6,7 +6,7 @@
   {% if step == "email" %}
     <header><h2>Connexion</h2><p>Pour voir la commande, ouvre le lien que {{ config.ORGANIZER }} t'a envoyé. Il n'y a rien à remplir ici.</p></header>
     <section><details {% if error %}open{% endif %}><summary class="btn" data-variant="outline">Je gère le site</summary><form method="post" action="/connexion" class="stack more">
-      {% if error %}<div class="alert" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div>{% endif %}
+      {% if error %}<div class="alert" data-variant="destructive" role="alert"><strong>{{ error|colle }}</strong></div>{% endif %}
       <div class="field"><label for="email">Ton adresse e-mail</label>
         <input class="input" id="email" name="email" type="email" autocomplete="email" autocapitalize="none" placeholder="prenom@exemple.fr" value="{{ email or '' }}" required></div>
       <button class="btn" data-size="lg">Recevoir mon code</button>
@@ -14,7 +14,7 @@
   {% elif step == "code" %}
     <header><h2>Ton code</h2><p>Si {{ email }} gère ce site, un code vient de partir par e-mail. Pense à regarder dans les indésirables.</p></header>
     <section><form method="post" action="/connexion/code" class="stack">
-      {% if error %}<div class="alert" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div>{% endif %}
+      {% if error %}<div class="alert" data-variant="destructive" role="alert"><strong>{{ error|colle }}</strong></div>{% endif %}
       <input type="hidden" name="email" value="{{ email }}">
       <div class="field"><label for="code">Code à 6 chiffres</label>
         <input class="input code" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required autofocus></div>

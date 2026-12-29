@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Gérer{% endblock %}
 {% block main %}
-{% if error %}<div class="alert notice" data-variant="destructive" role="alert"><strong>{{ error }}</strong></div>{% endif %}
+{% if error %}<div class="alert notice" data-variant="destructive" role="alert"><strong>{{ error|colle }}</strong></div>{% endif %}
 {% if done %}<div class="alert notice" role="status"><strong>{{ done }}</strong></div>{% endif %}
 {% block panel %}{% endblock %}
 {% endblock %}
