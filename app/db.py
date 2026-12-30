@@ -1,4 +1,5 @@
 import sqlite3
+import threading
 from contextlib import contextmanager
 
 from . import config
@@ -94,13 +95,19 @@ def connect() -> sqlite3.Connection:
     return con
 
 
+# Chacun son tour. Une page fait beaucoup de petites lectures : menées par trente fils à la fois, elles se coupent
+# sans cesse la parole et tout devient dix fois plus lent. L'une après l'autre, chacune est finie en quelques millisecondes.
+_turn = threading.RLock()
+
+
 @contextmanager
 def read():
-    con = connect()
-    try:
-        yield con
-    finally:
-        con.close()
+    with _turn:
+        con = connect()
+        try:
+            yield con
+        finally:
+            con.close()
 
 
 @contextmanager
@@ -110,17 +117,18 @@ def write():
     BEGIN IMMEDIATE prend le verrou AVANT la première lecture : deux ajustements
     simultanés passent l'un après l'autre, et le second relit le total à jour.
     """
-    con = connect()
-    try:
-        con.execute("BEGIN IMMEDIATE")
+    with _turn:
+        con = connect()
         try:
-            yield con
-        except BaseException:
-            con.execute("ROLLBACK")
-            raise
-        con.execute("COMMIT")
-    finally:
-        con.close()
+            con.execute("BEGIN IMMEDIATE")
+            try:
+                yield con
+            except BaseException:
+                con.execute("ROLLBACK")
+                raise
+            con.execute("COMMIT")
+        finally:
+            con.close()
 
 
 def init() -> None:

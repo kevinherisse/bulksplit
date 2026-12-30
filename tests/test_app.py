@@ -1765,3 +1765,31 @@ def test_full_lot_is_announced_while_ordering(base):
         html = web.post("/quantite", data={"product": 1, "qty": "20"}).text
         assert "✓ 2 lots complets !</span>" in html and 'data-cheer="✓ 2 lots complets !"' in html and "20/27 kg" in html and done(html) == ["18", "0"]
         assert done(web.post("/ajuster", data={"product": 2, "delta": 1}).text) == ["18", "0"]    # à l'unité : rien à fêter
+
+
+def test_page_reads_do_not_grow_with_products(base, monkeypatch):
+    """Une lecture par produit ralentit tout le monde dès que trente personnes regardent la page ensemble."""
+    seen, connect = [], db.connect
+
+    def spied():
+        con = connect()
+        con.set_trace_callback(seen.append)
+        return con
+    monkeypatch.setattr(db, "connect", spied)
+
+    def reads():
+        seen.clear()
+        with db.read() as con:
+            assert core.board(con, 1)["products"]
+        return len(seen)
+    take(1, 3)
+    few = reads()
+    for i in range(20):
+        core.add_product(1, f"Produit {i}", "kg", {2: 700, 6: 1500})
+        core.change_qty(1, i + 2, 1)
+    assert reads() == few
+
+
+def test_lot_calculation_is_not_shared_between_callers():
+    core.fill({9: 2500}, 5)["target"] = 0
+    assert core.fill({9: 2500}, 5)["target"] == 9

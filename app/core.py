@@ -5,6 +5,7 @@ import re
 import time
 import unicodedata
 from datetime import date, datetime
+from functools import lru_cache
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
@@ -241,6 +242,13 @@ def fill(sizes: dict[int, int], total: int) -> dict:
 
     Renvoie aussi les totaux réalisables juste en dessous et juste au-dessus.
     """
+    return dict(_fill(tuple(sorted(sizes.items())), total))
+
+
+@lru_cache(maxsize=2048)
+def _fill(pairs: tuple[tuple[int, int], ...], total: int) -> dict:
+    """Le même calcul revient à chaque affichage : on garde les derniers résultats."""
+    sizes = dict(pairs)
     biggest = max(sizes)
     top = max(1, -(-total // biggest)) * biggest       # toujours réalisable
     best = [(0, 0, 0)] + [None] * top                  # (prix, nb de caisses, dernière taille)
@@ -703,15 +711,34 @@ def reference(cid: int, uid: int, name: str) -> str:
     return f"FRUITS{cid}-{re.sub('[^A-Z]', '', a.upper())[:8]}{uid}"
 
 
+def _all_formats(con, cid: int) -> dict[int, dict[int, int]]:
+    """Les formats de tous les produits d'une campagne, en une seule lecture."""
+    out: dict[int, dict[int, int]] = {}
+    for r in con.execute("SELECT f.* FROM formats f JOIN products p ON p.id=f.product_id WHERE p.campaign_id=?"
+                         " ORDER BY f.size", (cid,)):
+        out.setdefault(r["product_id"], {})[r["size"]] = r["price"]
+    return out
+
+
+def _all_orders(con, cid: int) -> dict[int, list]:
+    """Ce que chacun a pris, par produit, en une seule lecture."""
+    out: dict[int, list] = {}
+    for r in con.execute("SELECT o.*, u.name FROM orders o JOIN users u ON u.id=o.user_id JOIN products p ON p.id=o.product_id"
+                         " WHERE p.campaign_id=? AND o.qty>0 ORDER BY u.id", (cid,)):
+        out.setdefault(r["product_id"], []).append(r)
+    return out
+
+
 def shares(con, cid: int) -> list[dict]:
     """Ce que chacun prend et doit."""
+    sizes, orders = _all_formats(con, cid), _all_orders(con, cid)
     people: dict[int, dict] = {}
     for p in con.execute("SELECT * FROM products WHERE campaign_id=? ORDER BY id", (cid,)).fetchall():
-        rows = con.execute(
-            "SELECT o.*, u.name FROM orders o JOIN users u ON u.id=o.user_id"
-            " WHERE product_id=? AND qty>0 ORDER BY u.id", (p["id"],)).fetchall()
+        rows = orders.get(p["id"])
+        if not rows:
+            continue
         qtys = [r["qty"] for r in rows]
-        due = fill(crates(con, p["id"]), sum(qtys))["cost"]
+        due = fill(in_steps(sizes[p["id"]], p["step"], p["base"]), sum(qtys))["cost"]
         for r, cents in zip(rows, split_cents(due, qtys)):
             s = people.setdefault(r["user_id"], {
                 "id": r["user_id"], "name": r["name"], "lines": [], "total": 0,
@@ -818,14 +845,14 @@ def board(con, uid: int, c=None) -> dict:
     c = c or next(iter(visible(con, uid)), None)
     if not c or not concerned(con, c["audience_id"], c["id"], uid):
         return EMPTY
-    products = []
+    products, all_sizes, orders = [], _all_formats(con, c["id"]), _all_orders(con, c["id"])
     for p in con.execute("SELECT p.*, COALESCE(ph.tag, '') AS photo FROM products p"
                          " LEFT JOIN photos ph ON ph.product_id=p.id"
                          " WHERE campaign_id=? ORDER BY p.id", (c["id"],)).fetchall():
-        rows = con.execute("SELECT user_id AS id, qty FROM orders WHERE product_id=? AND qty>0", (p["id"],)).fetchall()
-        total, sizes = sum(r["qty"] for r in rows), formats(con, p["id"])
+        rows, sizes = orders.get(p["id"], []), all_sizes[p["id"]]
+        total = sum(r["qty"] for r in rows)
         steps = in_steps(sizes, p["step"], p["base"])
-        mine = next((r["qty"] for r in rows if r["id"] == uid), 0)
+        mine = next((r["qty"] for r in rows if r["user_id"] == uid), 0)
         plan, adjusting = fill(steps, total), c["phase"] == "ajustement"
         full = plan["ok"] and total > 0
         if adjusting:
