@@ -266,8 +266,16 @@ def unit_price(sizes: dict[int, int]) -> int:
 
 
 def _is_full(con, pid: int, total: int) -> bool:
-    """Vrai quand il n'y a plus que des caisses du plus grand format."""
-    return total > 0 and total % max(crates(con, pid)) == 0
+    """Vrai quand le total fait des lots entiers, quel que soit leur format : on peut le commander tel quel."""
+    return total > 0 and fill(crates(con, pid), total)["ok"]
+
+
+def orderable(sizes: dict[int, int], top: int) -> list[bool]:
+    """Pour chaque total de 0 à `top` : fait-il des lots entiers ? Zéro ne se commande pas."""
+    can = [True] + [False] * top
+    for n in range(1, top + 1):
+        can[n] = any(k <= n and can[n - k] for k in sizes)
+    return [False] + can[1:]
 
 
 def _total(con, pid):
@@ -278,7 +286,9 @@ def _total(con, pid):
 def _move(user_id: int, product_id: int, goal) -> tuple[int, bool]:
     """Passe la quantité à `goal(produit, quantité)`, en pas. Renvoie la nouvelle, et si un lot complet l'a arrêtée.
 
-    En ajustement, tout se passe comme des appuis successifs : le premier lot complet se verrouille.
+    En ajustement, dès que le total fait des lots entiers, le produit est complet et se verrouille. Une quantité écrite
+    à la main s'arrête au lot complet le plus proche de ce qui est demandé. Un produit que personne n'a pris ne se
+    commande plus, sauf par la personne qui vient de le vider : elle peut se raviser.
     """
     with db.write() as con:
         p = _product(con, product_id)
@@ -299,8 +309,14 @@ def _move(user_id: int, product_id: int, goal) -> tuple[int, bool]:
         if want == qty:
             return qty, False
         if p["phase"] == "ajustement":
-            others, biggest, way = _total(con, product_id) - qty, max(crates(con, product_id)), 1 if want > qty else -1
-            full = next((n for n in range(qty + way, want + way, way) if others + n and (others + n) % biggest == 0), None)
+            total = _total(con, product_id)
+            if not total and p["lock_user"] != user_id:
+                raise Refus(f"{p['name']} : personne n'en a pris, il n'est plus proposé.")
+            others, way = total - qty, 1 if want > qty else -1
+            can = orderable(crates(con, product_id), others + max(qty, want))
+            full = next((n for n in range(want, qty, -way) if can[others + n]), None)
+            if full is None and not others + want:
+                con.execute("UPDATE products SET lock_user=? WHERE id=?", (user_id, product_id))
             if full is not None:
                 new = full
                 con.execute("UPDATE products SET locked=1, lock_user=?, lock_at=?, lock_delta=? WHERE id=?",
@@ -359,7 +375,7 @@ def unlock(product_id: int) -> None:
     with db.write() as con:
         if _product(con, product_id)["phase"] != "ajustement":
             raise Refus("On ne déverrouille que pendant l'ajustement.")
-        con.execute("UPDATE products SET locked=0 WHERE id=?", (product_id,))
+        con.execute("UPDATE products SET locked=0, lock_user=NULL WHERE id=?", (product_id,))
 
 
 def drop_product(product_id: int) -> None:
@@ -777,6 +793,16 @@ def picture(size: int, total: int, mine: int) -> dict:
     return {"size": size, "full": n, "rest": rest, "rest_mine": min(mine, rest)}
 
 
+def lay(sizes: list[tuple[int, int]], total: int, mine: int) -> dict:
+    """Le même dessin pour l'ajustement : on range le total dans les lots prévus, le dernier entamé est le lot en cours."""
+    row = [k for k, n in sizes for _ in range(n)]
+    full, rest = 0, total
+    while full < len(row) - 1 and rest >= row[full]:
+        rest -= row[full]
+        full += 1
+    return {"size": row[full], "full": full, "rest": rest, "rest_mine": min(mine, rest)}
+
+
 def of_product(pid: int) -> int:
     """Campagne d'un produit, 0 s'il n'existe plus."""
     with db.read() as con:
@@ -800,15 +826,24 @@ def board(con, uid: int, c=None) -> dict:
         total, sizes = sum(r["qty"] for r in rows), formats(con, p["id"])
         steps = in_steps(sizes, p["step"], p["base"])
         mine = next((r["qty"] for r in rows if r["id"] == uid), 0)
-        plan, drawing = fill(steps, total), picture(max(steps), total, mine)
-        # Lots pleins mais produit encore ouvert : on montre déjà le lot suivant, vide, pour inviter à continuer.
-        again = not p["locked"] and drawing["full"] and not drawing["rest"]
-        if again:
-            plan["target"] += max(steps)
-        elif drawing["full"] and not drawing["rest"]:       # lot complet et verrouillé : il reste affiché, plein
-            drawing |= {"full": drawing["full"] - 1, "rest": max(steps), "rest_mine": min(mine, max(steps))}
-        products.append({**dict(p), **plan, **drawing, "again": again,
-                         "shared": min(steps) > 1,
+        plan, adjusting = fill(steps, total), c["phase"] == "ajustement"
+        full = plan["ok"] and total > 0
+        if adjusting:
+            # On vise le total commandable le plus proche. Complet, le lot reste affiché plein ; rouvert, on montre le suivant.
+            aim = plan if total and (p["locked"] or not full) else fill(steps, total + 1)
+            drawing = lay(aim["crates"], total, mine)
+            plan["target"] = sum(k * n for k, n in aim["crates"])
+        else:
+            drawing = picture(max(steps), total, mine)
+            if drawing["full"] and not drawing["rest"]:     # lots pleins : le suivant s'affiche déjà, vide, pour continuer
+                plan["target"] += max(steps)
+        done = total - plan["excess"]                       # ce qui fait déjà des lots entiers
+        products.append({**dict(p), **plan, **drawing, "full_lots": full,
+                         "done": done, "done_lots": sum(n for _, n in fill(steps, done)["crates"]),
+                         "shared": min(steps) > 1, "slots": max(steps),
+                         # Personne n'en a pris : plus proposé. Vidé pendant l'ajustement : il reste à sa place.
+                         "idle": adjusting and not total and p["lock_user"] is None,
+                         "gone": adjusting and not total and p["lock_user"] != uid,
                          "total": total, "formats": list(sizes.items()), "unit_price": unit_price(sizes), "mine": mine,
                          "undo": bool(p["locked"]) and p["lock_user"] == uid and c["phase"] == "ajustement"
                                  and time.time() - p["lock_at"] < UNDO})

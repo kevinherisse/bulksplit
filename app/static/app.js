@@ -12,11 +12,26 @@ const typing = () => { const e = document.activeElement; return e?.matches('.typ
 // Le produit touché, sinon le premier visible, ne bouge pas d'un pixel quand la page est redessinée.
 let touched = '';
 addEventListener('pointerdown', e => { touched = e.target.closest?.('.prod')?.id || ''; });
+// Un lot vient d'être complété, par soi ou par quelqu'un d'autre : on le fête deux secondes, même si la page est redessinée.
+const cheers = new Map();
+const lots = () => new Map([...live.querySelectorAll('.prod')].map(el => [el.id, +el.dataset.done]));
+function cheer(before) {
+  const now = performance.now();
+  for (const el of live.querySelectorAll('.prod')) {
+    const done = +el.dataset.done, was = before.get(el.id) ?? done;
+    if (done > was) cheers.set(el.id, now); else if (done < was) cheers.delete(el.id);
+    const since = now - (cheers.get(el.id) ?? -Infinity);
+    el.classList.toggle('cheer', since < 2000);
+    if (since < 2000) el.style.setProperty('--t', `${-since}ms`);
+  }
+}
 function still(draw) {
+  const before = lots();
   const seen = el => { const r = el?.getBoundingClientRect(); return r && r.bottom > 64 && r.top < innerHeight; };
   const el = [document.getElementById(touched), document.activeElement?.closest('.prod'), ...live.querySelectorAll('.prod')].find(seen);
   const id = el?.id, top = el?.getBoundingClientRect().top;
   draw();
+  cheer(before);
   const moved = id && document.getElementById(id) ? document.getElementById(id).getBoundingClientRect().top - top : 0;
   if (Math.abs(moved) > 1) scrollBy({top: moved, behavior: 'instant'});
 }
@@ -46,9 +61,9 @@ async function show(res, n) {
   if (field) return still(() => around(html, field));
   const focus = document.activeElement?.getAttribute('aria-label');
   shown = html;
-  const open = live.querySelector('#autres')?.open;
+  const open = [...live.querySelectorAll('details[id]')].filter(d => d.open).map(d => d.id);
   still(() => { live.innerHTML = html; });
-  if (open && live.querySelector('#autres')) live.querySelector('#autres').open = true;
+  for (const id of open) { const d = document.getElementById(id); if (d) d.open = true; }
   if (focus) live.querySelector(`[aria-label="${CSS.escape(focus)}"]`)?.focus({preventScroll: true});
 }
 

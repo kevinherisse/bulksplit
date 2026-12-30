@@ -3,7 +3,7 @@
 {% set q = p.mine|champ(p) %}
 {% set act %}{% if p.undo %}<form method="post" action="/annuler" class="act"><input type="hidden" name="product" value="{{ p.id }}">
       <strong class="qty">{{ p.mine|qte(p) if p.mine else '0\u00a0' ~ q.unit }}</strong><button class="btn" data-variant="outline">Annuler</button></form>
-    {% elif p.locked or closed %}<p class="act"><strong class="qty">{{ p.mine|qte(p) if p.mine else '0\u00a0' ~ q.unit }}</strong></p>
+    {% elif p.locked or p.gone or closed %}<p class="act"><strong class="qty">{{ p.mine|qte(p) if p.mine else '0\u00a0' ~ q.unit }}</strong></p>
     {% else %}<form id="q{{ p.id }}" method="post" action="/quantite" hidden><input type="hidden" name="product" value="{{ p.id }}"></form>
     <form method="post" action="/ajuster" class="act stepper"><input type="hidden" name="product" value="{{ p.id }}">
       <button class="btn" data-variant="outline" name="delta" value="-1" aria-label="Retirer {{ 1|qte(p) }} de {{ p.name|colle }}" {% if not p.mine %}disabled{% endif %}>−</button>
@@ -11,12 +11,27 @@
       <button class="btn" name="delta" value="1" aria-label="Ajouter {{ 1|qte(p) }} de {{ p.name|colle }}">+</button>
     </form>{% endif %}{% endset %}
 {% set price %}<p class="price"><strong>{{ p.unit_price|euros }}&nbsp;/&nbsp;{{ p.unit }}</strong>{% if p.formats|length > 1 %} <span>au maximum</span>{% endif %}</p>{% endset %}
-<article id="produit-{{ p.id }}" class="prod {% if p.locked %}locked{% endif %}" style="--fruit:{{ p.color }}">
+{% set adjusting = c.phase == 'ajustement' %}{% set full = p.locked or p.full_lots %}
+{# data-done augmente quand un lot vient d'être complété : app.js lance alors l'animation. #}
+<article id="produit-{{ p.id }}" class="prod {% if p.locked %}locked{% endif %}" style="--fruit:{{ p.color }}" data-done="{{ (1 if full else 0) if adjusting else p.done if p.shared else 0 }}">
   <div class="line">{% include "_thumb.html" %}
     <div><h3>{{ p.name|colle }}</h3>{% if p.shared %}{{ price }}{% endif %}
       {% if p.shared or p.formats|length > 1 %}<p class="sizes">{{ lots(p) }}{% if p.step != p.base %}, par {{ 1|qte(p) }}{% endif %}</p>{% endif %}</div></div>
+  {% if adjusting %}{% set plan %}{% for k, n in p.crates %}{{ n }}&nbsp;×&nbsp;{{ k|qte(p) }}{{ ' + ' if not loop.last }}{% endfor %}{% endset %}
+  <p class="state">{% if p.undo %}<span class="badge ok">✓ Lot complété, bravo&nbsp;!</span>
+    {% elif full %}<span class="badge ok">✓ Complet</span>{% if not p.locked and not closed %}<span>tu peux encore ajuster</span>{% endif %}
+    {% elif not p.total %}<strong>Plus personne n'en prend</strong>
+    {% else %}<strong>Il manque {{ p.missing|qte(p) }}</strong>{% if p.excess < p.total and p.excess <= p.missing %}<span>ou {{ p.excess|qte(p) }} de trop</span>{% endif %}{% endif %}</p>
+  <p class="aim">{% if full %}{{ plan }} =&nbsp;{{ p.cost|euros }}
+    {% elif not p.total %}{% if p.gone %}Il ne sera pas commandé.{% else %}Appuie sur + pour le remettre.{% endif %}
+    {% else %}On vise {{ plan }}{% endif %}</p>
+  {% elif p.shared %}<p class="state">{% if p.done %}<span class="badge ok">✓ {{ 'Lots complets' if p.done_lots > 1 else 'Lot complet' }}&nbsp;: {{ p.done|qte(p) }}</span>{% if not closed %}<span>le suivant est ouvert</span>{% endif %}
+    {% elif p.total %}<span>Encore {{ p.missing|qte(p) }} pour un lot complet</span>
+    {% else %}<span>Pas encore commencé</span>{% endif %}</p>
+  {% endif %}
   {% if p.shared %}<div class="fill" role="img" aria-label="{{ p.total|qte(p) }} sur {{ p.target|qte(p) }}, dont {{ p.mine|qte(p) }} pour toi">
-    {% if p.size <= 60 %}<div class="crate">
+    {% if adjusting and p.formats|length > 1 and p.slots <= 60 %}<div class="crate ghost" aria-hidden="true">{% for i in range(p.slots) %}<i></i>{% endfor %}</div>{% endif %}
+    {% if p.slots <= 60 %}<div class="crate">
       {%- for i in range(p.size) %}<i class="{{ 'me' if i < p.rest_mine else 'in' if i < p.rest else '' }}"></i>{% endfor -%}
     </div>{% else %}<progress max="{{ p.size }}" value="{{ p.rest }}">{{ p.rest }}</progress>{% endif %}
     <span class="pile{{ ' none' if not p.full }}"><i></i><i></i><i></i></span><b>{% if p.full > 1 %}×{{ p.full }}{% endif %}</b>
@@ -24,8 +39,4 @@
   {% endif %}<div class="take">{% if p.shared %}<strong class="count">{{ progress(p.total, p.target, p) }}</strong>{% else %}{{ price }}{% endif %}
     {{ act }}</div>
   {% if p.note %}<p class="note">{{ p.note|colle }}</p>{% endif %}
-  {% if c.phase == 'ajustement' %}{% set plan %}{% for k, n in p.crates %}{{ n }}&nbsp;×&nbsp;{{ k|qte(p) }}{{ ' + ' if not loop.last }}{% endfor %} =&nbsp;{{ p.cost|euros }}{% endset %}
-  <p class="state">{% if p.undo %}<strong>Lot complété !</strong> {{ plan }}{% elif p.locked %}<span class="badge ok">complet</span> {{ plan }}
-    {% elif not p.total %}Personne n'en a pris.{% elif p.ok %}{{ plan }}. Vous pouvez encore ajuster.
-    {% else %}<strong>Il manque {{ p.missing|qte(p) }}</strong>{% if p.excess < p.total %}, ou {{ p.excess|qte(p) }} de trop{% endif %}{% endif %}</p>{% endif %}
 </article>

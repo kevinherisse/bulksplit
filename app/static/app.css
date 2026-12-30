@@ -24,7 +24,7 @@ h1{font-size:1.75rem;font-weight:700;line-height:1.15;margin:.5rem 0 .75rem;text
 /* Le liseré garde visibles les couleurs très claires ou très foncées. */
 .crate .in,.crate .me{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--fruit) 75%,var(--foreground))}
 .crate .in{background:color-mix(in srgb,var(--fruit) 38%,var(--card))}.crate .me{background:var(--fruit)}
-.locked .crate{border-color:var(--primary)}
+.locked .crate{border-color:var(--primary);background:var(--ok-bg)}.prod.locked{border-color:var(--primary)}
 progress{width:100%;height:1rem;accent-color:var(--fruit)}
 .count{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .6rem;margin:.6rem 0 0;font-variant-numeric:tabular-nums}
 .plan{margin:.25rem 0 0;font-size:.875rem}
@@ -75,7 +75,7 @@ input[type=color]{width:100%;padding:.25rem;cursor:pointer}
 .tick{width:100%;min-height:3rem;display:flex;align-items:center;gap:.75rem;text-align:left;border-bottom:1px solid var(--border);cursor:pointer;font-size:1rem}
 .tick span{flex:1}.tick i{flex:none;width:1.6rem;height:1.6rem;border:2px solid var(--muted-foreground);border-radius:.4rem;display:grid;place-items:center;font-style:normal;font-weight:700;line-height:1}
 .tick[aria-pressed=true] i{background:var(--primary);border-color:var(--primary);color:var(--primary-foreground)}.tick[aria-pressed=true] span,.tick[aria-pressed=true] strong{color:var(--muted-foreground)}
-.lines.people-list li>span:last-child:not(.acts):not(.badge){white-space:normal}
+.lines.people-list li>span:last-child:not(.acts):not(.badge),#pas-pris li>span:last-child{white-space:normal}
 .textarea{width:100%;font-size:1rem;line-height:1.4}.vars{display:flex;flex-wrap:wrap;gap:.375rem}
 .foot{max-width:34rem;margin:0 auto;padding:0 1rem 2rem;text-align:center;font-size:.875rem;color:var(--muted-foreground)}.foot a,.link{text-decoration:underline}
 main:has(#live){padding-bottom:2rem}.ask-mail{border:2px solid var(--primary)}
@@ -101,7 +101,15 @@ form:has([name=is_admin]:not(:checked)) .admin-mail{display:none}
 .fill .crate{grid-template-columns:repeat(auto-fill,1rem);gap:.3125rem;padding:.4375rem .5rem;border-radius:.625rem}
 .take{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin-top:1rem}.take .count{display:block;white-space:nowrap;margin:0;font-size:1.0625rem}
 .act{flex:none;width:11rem;height:3rem;margin:0;display:flex;align-items:center;justify-content:flex-end;gap:.375rem}.act .qty{min-width:0}form.act:not(.stepper){justify-content:space-between}.act.stepper .btn{width:3rem;height:3rem;font-size:1.5rem}
-.sizes,.state{margin:.25rem 0 0;font-size:.875rem;color:var(--muted-foreground)}.state{min-height:2.7em;line-height:1.35;margin-top:.875rem;font-size:.9375rem}.state strong{color:var(--foreground)}
+.sizes{margin:.25rem 0 0;font-size:.875rem;color:var(--muted-foreground)}
+/* Au-dessus de la barre : une ligne de hauteur fixe, ce qui ne tient pas est masqué. En ajustement, une seconde dit quel lot on vise. */
+.state{display:flex;flex-wrap:wrap;align-items:center;gap:0 .5rem;height:1.75rem;overflow:hidden;margin:1rem 0 0;line-height:1.75rem;font-size:.9375rem;color:var(--muted-foreground)}.state strong{color:var(--foreground);font-size:1.0625rem}.state .badge{height:1.75rem;padding:0 .625rem;border:0;font-size:.9375rem;font-weight:650;line-height:1}.state+.fill,.aim+.fill{margin-top:.5rem}
+.aim{min-height:1.35em;margin:.125rem 0 0;line-height:1.35;font-size:.9375rem;color:var(--muted-foreground)}
+/* Un lot vient d'être complété : bandeau sur la barre pendant deux secondes, la pile et l'étiquette sautillent. */
+.fill>*{grid-row:1}.fill .crate,.fill progress{grid-column:1;align-self:center}.fill .ghost{visibility:hidden}
+.cheer .fill::after{content:"✓ Lot complet\00a0!";grid-area:1/1;align-self:stretch;display:grid;place-items:center;min-height:2rem;border-radius:.625rem;background:var(--primary);color:var(--primary-foreground);font-weight:700;pointer-events:none;animation:cheer 2s var(--t,0s) both}
+.cheer .pile,.cheer .state .badge{animation:pop .6s var(--t,0s) both}
+@keyframes cheer{0%{opacity:0}10%,75%{opacity:1}100%{opacity:0}}@keyframes pop{0%{transform:none}40%{transform:scale(1.25)}100%{transform:none}}.cheer .state .badge{transform-origin:left}@media (prefers-reduced-motion:reduce){.cheer .pile,.cheer .state .badge{animation:none}}
 @media (max-width:22.5rem){.prod{padding:.875rem}.line .thumb{width:3rem;height:3rem;font-size:1.75rem}.take{gap:.5rem}.take .count{font-size:.875rem}.act{width:9.25rem;gap:0}.act.stepper .btn{width:2.75rem}.act .typed{width:3.75rem}}
 .typed{display:grid;align-content:center;justify-items:center;width:4.25rem;height:3rem;border:1px solid var(--input);border-radius:.5rem;background:var(--background);cursor:text;line-height:1.1}.typed:focus-within{outline:2px solid var(--primary);outline-offset:1px}
 .typed input{width:100%;min-width:0;padding:0;border:0;outline:0;background:none;color:inherit;font-size:1.125rem;font-weight:650;line-height:1.2;text-align:center;font-variant-numeric:tabular-nums}.typed small{max-width:100%;overflow:hidden;font-size:.75rem;color:var(--muted-foreground)}

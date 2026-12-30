@@ -8,7 +8,7 @@
   {% if config.SITE_NAME or several %}<h1>{{ titre(c) }}</h1>{% endif %}
   {% include "_steps.html" %}
   <p>{% if c.phase == 'ouverte' %}Écris ta quantité ou utilise + et −, c'est enregistré tout seul. On complétera les lots ensemble à l'étape suivante.
-  {% elif c.phase == 'ajustement' %}Change ta quantité pour compléter chaque lot. Dès qu'il est complet, il se verrouille.
+  {% elif c.phase == 'ajustement' %}Change ta quantité pour compléter chaque lot. Dès qu'un lot est complet, c'est noté et il ne bouge plus.
   {% elif c.phase == 'paiement' %}Les lots sont complets !
   {% else %}La commande est passée. Voici ce qui t'attend.{% endif %}
   {% set closed = closed_reason(c) %}{% if closed and c.phase in ('ouverte','ajustement') %}<strong>{{ closed }}</strong>{% elif window(c)[1] %}<strong>Jusqu'au {{ window(c)[1]|jour }}.</strong>{% endif %}</p>
@@ -25,13 +25,17 @@
 </section>{% endif %}
 {% if c.phase in ('ouverte','ajustement') %}
 {% set crates, singles = [], [] %}
-{% for p in products %}{% set _ = (crates if p.shared else singles).append(p) %}{% endfor %}
-{% for title, text, group in [('À partager', 'On complète les lots à plusieurs.', crates), ("À l'unité", 'Rien à compléter, prends ce que tu veux.', singles)] if group %}
+{% for p in products|rejectattr('idle') %}{% set _ = (crates if p.shared else singles).append(p) %}{% endfor %}
+{% for title, text, group in [('À partager', 'On complète les lots à plusieurs.', crates), ("À l'unité", 'Rien à compléter, prends ce que tu veux.' if c.phase == 'ouverte' else "C'est noté, rien à ajuster.", singles)] if group %}
 <section class="part">
   {% if crates and singles %}<header><h2>{{ title }}</h2><p>{{ text }}</p></header>{% endif %}
   <div class="shelf">{% for p in group %}{% include "_product.html" %}{% endfor %}</div>
 </section>
 {% else %}<p class="muted">Les produits arrivent bientôt.</p>{% endfor %}
+{% set idle = products|selectattr('idle')|list %}{% if idle %}
+<details class="card fold" id="pas-pris"><summary><h2>Pas commandés</h2><span>{{ idle|length }} produit{{ 's' if idle|length > 1 }}</span></summary><section>
+  <p class="muted">Personne n'en a pris pendant les commandes : ils ne sont plus proposés cette fois.</p>
+  <ul class="lines">{% for p in idle %}<li><span>{{ p.emoji }} {{ p.name|colle }}</span></li>{% endfor %}</ul></section></details>{% endif %}
 {% endif %}
 
 {% set open = c.phase in ('ouverte','ajustement') %}{% if mine or open %}

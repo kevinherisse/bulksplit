@@ -330,13 +330,14 @@ def test_several_formats(base):
     for _ in range(7):
         core.change_qty(1, 2, 1)
     core.move_phase(1, "ouverte", 1)
-    core.change_qty(2, 2, 1)                               # 8 = 6 + 2 : valide, encore modifiable
-    assert q("SELECT locked FROM products WHERE id=2") == 0
-    core.change_qty(2, 2, 1)                               # 9 : plus grand format plein
+    core.change_qty(2, 2, 1)                               # 8 = 6 + 2 : commandable, donc complet tout de suite
     assert q("SELECT locked FROM products WHERE id=2") == 1
     core.unlock(2)
+    core.change_qty(2, 2, 1)                               # rouvert, on va jusqu'au lot suivant
+    assert q("SELECT locked FROM products WHERE id=2") == 1 and q("SELECT SUM(qty) FROM orders") == 9
+    core.unlock(2)
     core.change_qty(2, 2, -1)
-    core.move_phase(1, "ajustement", 1)                    # 8 est accepté
+    core.move_phase(1, "ajustement", 1)
     with db.read() as con:
         assert sum(s["total"] for s in core.shares(con, 1)) == 2200
 
@@ -1148,9 +1149,10 @@ def test_next_lot_is_shown_while_open(base):
         assert "compte rond" not in html and "1 × 9 kg" not in html and "Ajouter 1 kg" in html
         core.move_phase(1, "ouverte", 1)                                          # verrouillé : plus de lot vide
         html = web.get("/").text
-        assert html.count('class="me"') == 9 and 'class="pile none"' in html and "9/9 kg" in html and "complet</span>" in html and "1 × 9 kg" in html
+        assert html.count('class="me"') == 9 and 'class="pile none"' in html and "9/9 kg" in html and "✓ Complet</span>" in html and "1 × 9 kg" in html
         core.unlock(1)
-        assert "9/18 kg" in web.get("/").text
+        html = web.get("/").text
+        assert "9/18 kg" in html and "✓ Complet</span>" in html and "tu peux encore ajuster" in html
 
 
 def test_group_link_belongs_to_the_campaign(base):
@@ -1378,6 +1380,7 @@ def test_nothing_moves_when_tapping(base):
     """Le bloc d'un produit garde les mêmes éléments, qu'on ait pris zéro, un peu ou un lot entier."""
     def shape(html):
         html = html[html.index('<article id="produit-1"'):]
+        html = re.sub(r'(?s)(<p class="(?:state|aim)">).*?(</p>)', r"\1\2", html)      # hauteur fixe, seul le texte change
         return re.findall(r"<(/?[a-z]+)", html[:html.index("</article>")])
     with TestClient(main.app) as web:
         web.cookies.set(main.COOKIE, auth.open_session(1))
@@ -1670,3 +1673,94 @@ def test_mail_through_the_gate_still_checks_the_real_name(monkeypatch):
     with pytest.raises(OSError):
         mail.Smtp("smtp.exemple.fr", 465, timeout=1, context=Context())
     assert asked["to"] == ("smtp.exemple.fr", 465) and issubclass(mail.Smtp, smtplib.SMTP_SSL)
+
+
+def test_untaken_product_is_closed_in_adjustment(base):
+    core.add_product(1, "Citrons", "kg", {2: 700, 6: 1500})
+    core.add_product(1, "Miel", "pot", {1: 700})
+    take(1, 5)
+    core.change_qty(2, 2, 1)
+    core.change_qty(2, 2, -1)                                                     # pris puis rendu : compte comme zéro
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, auth.open_session(2))
+        assert "Ajouter 1 kg de Citrons" in web.get("/").text
+        core.move_phase(1, "ouverte", 1)
+        html = web.get("/").text
+        assert 'id="produit-1"' in html and 'id="produit-2"' not in html and 'id="produit-3"' not in html
+        assert "Pas commandés" in html and "2 produits" in html and "À l'unité" not in html
+        for url, data in (("/ajuster", {"delta": 1}), ("/quantite", {"qty": "2"})):
+            r = web.post(url, data={"product": 2, **data})
+            assert r.status_code == 409 and "plus proposé" in r.text
+    assert q("SELECT COALESCE(SUM(qty),0) FROM orders WHERE product_id=2") == 0
+    core.move_phase(1, "ajustement", -1)                                          # retour aux commandes : de nouveau proposé
+    core.change_qty(2, 2, 1)
+
+
+def test_emptied_product_can_only_be_put_back_by_its_author(base):
+    take(1, 2)
+    core.move_phase(1, "ouverte", 1)
+    core.set_qty(1, 1, "0")
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, auth.open_session(1))
+        html = web.get("/").text
+        assert "Plus personne" in html and "pour le remettre" in html and "Ajouter 1 kg" in html
+        web.cookies.set(main.COOKIE, auth.open_session(2))
+        html = web.get("/").text
+        assert 'id="produit-1"' in html and "Il ne sera pas commandé" in html and "Ajouter 1 kg" not in html
+    with pytest.raises(core.Refus, match="plus proposé"):
+        core.change_qty(2, 1, 1)
+    core.change_qty(1, 1, 1)
+    core.change_qty(2, 1, 1)                                                      # remis : ouvert à tous de nouveau
+    assert q("SELECT SUM(qty) FROM orders") == 2
+
+
+def test_every_whole_lot_is_complete_in_adjustment(base):
+    """Dès le passage en ajustement, et en vidant le trop-plein comme en complétant."""
+    core.add_product(1, "Avocats", "kg", {2: 1800, 6: 5200, 10: 7800}, step=(500, 1000, "g"))
+    core.add_product(1, "Citrons", "kg", {2: 700, 6: 1500})
+    take(1, 1)
+    core.set_qty(1, 2, "1,5")
+    core.set_qty(1, 3, "4")
+    core.move_phase(1, "ouverte", 1)
+    assert [q("SELECT locked FROM products WHERE id=?", i) for i in (1, 2, 3)] == [0, 0, 1]
+    with db.read() as con:
+        a, c = core.board(con, 1)["products"][1:]
+    assert (a["size"], a["rest"], a["full"], a["target"], a["missing"]) == (4, 3, 0, 4, 1)      # on vise 2 kg, pas 10
+    assert (c["size"], c["rest"], c["full"], c["target"]) == (2, 2, 1, 4)                       # 2 lots de 2 kg, pleins
+    assert "complet avec 4,5 kg" in plain(core.set_qty(2, 2, "5"))                               # 6,5 demandés en tout : 6
+    core.unlock(2)
+    core.set_qty(2, 2, "9,5")                                                                   # 11 : on s'arrête à 10 kg
+    assert q("SELECT SUM(qty) FROM orders WHERE product_id=2") == 20
+    core.unlock(2)
+    core.set_qty(2, 2, "8")
+    core.set_qty(2, 2, "0")                                                                     # il reste 1,5 kg
+    assert q("SELECT qty FROM orders WHERE product_id=2 AND user_id=1") == 3
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, auth.open_session(1))
+        assert "2 × 2 kg = 14,00 €" in re.sub(r"\s+", " ", web.get("/").text)
+
+
+def test_orderable_agrees_with_fill():
+    for sizes in ({9: 1}, {2: 700, 6: 1500, 9: 2000}, {4: 1, 12: 2, 20: 3}, {1: 5}, {6: 1, 10: 2, 15: 3}):
+        can = core.orderable(sizes, 50)
+        assert can == [n > 0 and core.fill(sizes, n)["ok"] for n in range(51)]
+        for n in range(1, 51):                                                     # le dessin garde le compte
+            row = core.fill(sizes, n)["crates"]
+            d, flat = core.lay(row, n, n), [k for k, m in row for _ in range(m)]
+            assert sum(flat[:d["full"]]) + d["rest"] == n and 0 < d["rest"] <= d["size"]
+
+
+def test_full_lot_is_announced_while_ordering(base):
+    core.add_product(1, "Miel", "pot", {1: 700})
+    done = lambda html: re.findall(r'data-done="(\d+)"', html)
+    with TestClient(main.app) as web:
+        web.cookies.set(main.COOKIE, auth.open_session(1))
+        html = web.get("/").text
+        assert "Pas encore commencé" in html and done(html) == ["0", "0"]
+        html = web.post("/quantite", data={"product": 1, "qty": "7"}).text
+        assert "Encore 2 kg pour un lot complet" in html and done(html) == ["0", "0"]
+        html = web.post("/quantite", data={"product": 1, "qty": "9"}).text
+        assert "✓ Lot complet : 9 kg" in html and "le suivant est ouvert" in html and done(html) == ["9", "0"]
+        html = web.post("/quantite", data={"product": 1, "qty": "20"}).text
+        assert "✓ Lots complets : 18 kg" in html and "20/27 kg" in html and done(html) == ["18", "0"]
+        assert done(web.post("/ajuster", data={"product": 2, "delta": 1}).text) == ["18", "0"]    # à l'unité : rien à fêter

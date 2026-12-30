@@ -15,7 +15,7 @@ them together until every crate is full. The interface is in French only for now
 ## Comment ça marche
 
 1. **Commandes** : chacun indique ce qu'il aimerait.
-2. **Ajustement** : chacun ajoute ou retire. Une caisse pleine se verrouille.
+2. **Ajustement** : chacun ajoute ou retire. Dès que le total fait des lots entiers, le produit est noté complet et se verrouille. Un produit que personne n'a pris n'est plus proposé.
 3. **Paiement** : chacun avance sa part, l'organisateur confirme la réception.
 4. **Commandée** : possible seulement quand tout le monde a payé. Une liste à cocher sert le jour du retrait.
 
