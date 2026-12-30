@@ -107,9 +107,9 @@ form:has([name=is_admin]:not(:checked)) .admin-mail{display:none}
 .aim{min-height:1.35em;margin:.125rem 0 0;line-height:1.35;font-size:.9375rem;color:var(--muted-foreground)}
 /* Un lot vient d'être complété : bandeau sur la barre pendant deux secondes, la pile et l'étiquette sautillent. */
 .fill>*{grid-row:1}.fill .crate,.fill progress{grid-column:1;align-self:center}.fill .ghost{visibility:hidden}
-.cheer .fill::after{content:"✓ Lot complet\00a0!";grid-area:1/1;align-self:stretch;display:grid;place-items:center;min-height:2rem;border-radius:.625rem;background:var(--primary);color:var(--primary-foreground);font-weight:700;pointer-events:none;animation:cheer 2s var(--t,0s) both}
-.cheer .pile,.cheer .state .badge{animation:pop .6s var(--t,0s) both}
-@keyframes cheer{0%{opacity:0}10%,75%{opacity:1}100%{opacity:0}}@keyframes pop{0%{transform:none}40%{transform:scale(1.25)}100%{transform:none}}.cheer .state .badge{transform-origin:left}@media (prefers-reduced-motion:reduce){.cheer .pile,.cheer .state .badge{animation:none}}
+.cheer .fill::after{content:attr(data-cheer);grid-area:1/1;align-self:stretch;display:grid;place-items:center;min-height:2rem;border-radius:.625rem;background:var(--primary);color:var(--primary-foreground);font-weight:700;pointer-events:none;animation:cheer 2s var(--t,0s) both}
+.cheer .pile,.cheer .state .badge{animation:pop .6s var(--t,0s) both}.cheer .state .badge{--by:1.04}
+@keyframes cheer{0%{opacity:0}10%,75%{opacity:1}100%{opacity:0}}@keyframes pop{0%{transform:none}40%{transform:scale(var(--by,1.25))}100%{transform:none}}.cheer .state .badge{transform-origin:left}@media (prefers-reduced-motion:reduce){.cheer .pile,.cheer .state .badge{animation:none}}
 @media (max-width:22.5rem){.prod{padding:.875rem}.line .thumb{width:3rem;height:3rem;font-size:1.75rem}.take{gap:.5rem}.take .count{font-size:.875rem}.act{width:9.25rem;gap:0}.act.stepper .btn{width:2.75rem}.act .typed{width:3.75rem}}
 .typed{display:grid;align-content:center;justify-items:center;width:4.25rem;height:3rem;border:1px solid var(--input);border-radius:.5rem;background:var(--background);cursor:text;line-height:1.1}.typed:focus-within{outline:2px solid var(--primary);outline-offset:1px}
 .typed input{width:100%;min-width:0;padding:0;border:0;outline:0;background:none;color:inherit;font-size:1.125rem;font-weight:650;line-height:1.2;text-align:center;font-variant-numeric:tabular-nums}.typed small{max-width:100%;overflow:hidden;font-size:.75rem;color:var(--muted-foreground)}

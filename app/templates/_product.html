@@ -12,24 +12,25 @@
     </form>{% endif %}{% endset %}
 {% set price %}<p class="price"><strong>{{ p.unit_price|euros }}&nbsp;/&nbsp;{{ p.unit }}</strong>{% if p.formats|length > 1 %} <span>au maximum</span>{% endif %}</p>{% endset %}
 {% set adjusting = c.phase == 'ajustement' %}{% set full = p.locked or p.full_lots %}
+{% set count %}{{ p.done_lots }}&nbsp;{{ 'lots complets' if p.done_lots > 1 else 'lot complet' }}{% endset %}
 {# data-done augmente quand un lot vient d'être complété : app.js lance alors l'animation. #}
 <article id="produit-{{ p.id }}" class="prod {% if p.locked %}locked{% endif %}" style="--fruit:{{ p.color }}" data-done="{{ (1 if full else 0) if adjusting else p.done if p.shared else 0 }}">
   <div class="line">{% include "_thumb.html" %}
     <div><h3>{{ p.name|colle }}</h3>{% if p.shared %}{{ price }}{% endif %}
       {% if p.shared or p.formats|length > 1 %}<p class="sizes">{{ lots(p) }}{% if p.step != p.base %}, par {{ 1|qte(p) }}{% endif %}</p>{% endif %}</div></div>
   {% if adjusting %}{% set plan %}{% for k, n in p.crates %}{{ n }}&nbsp;×&nbsp;{{ k|qte(p) }}{{ ' + ' if not loop.last }}{% endfor %}{% endset %}
-  <p class="state">{% if p.undo %}<span class="badge ok">✓ Lot complété, bravo&nbsp;!</span>
-    {% elif full %}<span class="badge ok">✓ Complet</span>{% if not p.locked and not closed %}<span>tu peux encore ajuster</span>{% endif %}
+  <p class="state">{% if p.undo %}<span class="badge ok">✓ {{ count if p.shared else 'Complet' }}&nbsp;!</span>
+    {% elif full %}<span class="badge ok">✓ {{ count if p.shared else 'Complet' }}</span>{% if not p.locked and not closed %}<span>encore ajustable</span>{% endif %}
     {% elif not p.total %}<strong>Plus personne n'en prend</strong>
     {% else %}<strong>Il manque {{ p.missing|qte(p) }}</strong>{% if p.excess < p.total and p.excess <= p.missing %}<span>ou {{ p.excess|qte(p) }} de trop</span>{% endif %}{% endif %}</p>
   <p class="aim">{% if full %}{{ plan }} =&nbsp;{{ p.cost|euros }}
     {% elif not p.total %}{% if p.gone %}Il ne sera pas commandé.{% else %}Appuie sur + pour le remettre.{% endif %}
     {% else %}On vise {{ plan }}{% endif %}</p>
-  {% elif p.shared %}<p class="state">{% if p.done %}<span class="badge ok">✓ {{ 'Lots complets' if p.done_lots > 1 else 'Lot complet' }}&nbsp;: {{ p.done|qte(p) }}</span>{% if not closed %}<span>le suivant est ouvert</span>{% endif %}
+  {% elif p.shared %}<p class="state">{% if p.done %}<span class="badge ok">✓ {{ count }}{% if p.formats|length > 1 %}&nbsp;: {{ p.done|qte(p) }}{% else %}&nbsp;!{% endif %}</span>{% if not closed %}<span>suivant ouvert</span>{% endif %}
     {% elif p.total %}<span>Encore {{ p.missing|qte(p) }} pour un lot complet</span>
     {% else %}<span>Pas encore commencé</span>{% endif %}</p>
   {% endif %}
-  {% if p.shared %}<div class="fill" role="img" aria-label="{{ p.total|qte(p) }} sur {{ p.target|qte(p) }}, dont {{ p.mine|qte(p) }} pour toi">
+  {% if p.shared %}<div class="fill" data-cheer="✓ {{ count }}&nbsp;!" role="img" aria-label="{{ p.total|qte(p) }} sur {{ p.target|qte(p) }}, dont {{ p.mine|qte(p) }} pour toi">
     {% if adjusting and p.formats|length > 1 and p.slots <= 60 %}<div class="crate ghost" aria-hidden="true">{% for i in range(p.slots) %}<i></i>{% endfor %}</div>{% endif %}
     {% if p.slots <= 60 %}<div class="crate">
       {%- for i in range(p.size) %}<i class="{{ 'me' if i < p.rest_mine else 'in' if i < p.rest else '' }}"></i>{% endfor -%}

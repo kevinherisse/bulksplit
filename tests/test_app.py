@@ -554,7 +554,7 @@ def test_todo_total_and_pickup(base):
         core.move_phase(1, "ouverte", 1)
         assert "Un lot à compléter" in web.get("/").text and "0,00 €</strong></a>" in web.get("/").text
         html = web.post("/ajuster", data={"product": 1, "delta": 1}).text
-        assert "Tout tombe juste" in html and "Lot complété" in html and "totalbar" in html
+        assert "Tout tombe juste" in html and "1 lot complet !</span>" in html and "totalbar" in html
         assert "Un lot à compléter" in web.post("/annuler", data={"product": 1}).text
         core.change_qty(uid, 1, 1)
         web.post("/admin/commande", data={"cid": 1, "name": "T", "ship_on": "1", "ship_amount": "10"})
@@ -1149,10 +1149,10 @@ def test_next_lot_is_shown_while_open(base):
         assert "compte rond" not in html and "1 × 9 kg" not in html and "Ajouter 1 kg" in html
         core.move_phase(1, "ouverte", 1)                                          # verrouillé : plus de lot vide
         html = web.get("/").text
-        assert html.count('class="me"') == 9 and 'class="pile none"' in html and "9/9 kg" in html and "✓ Complet</span>" in html and "1 × 9 kg" in html
+        assert html.count('class="me"') == 9 and 'class="pile none"' in html and "9/9 kg" in html and "✓ 1 lot complet</span>" in html and "1 × 9 kg" in html
         core.unlock(1)
         html = web.get("/").text
-        assert "9/18 kg" in html and "✓ Complet</span>" in html and "tu peux encore ajuster" in html
+        assert "9/18 kg" in html and "✓ 1 lot complet</span>" in html and "encore ajustable" in html
 
 
 def test_group_link_belongs_to_the_campaign(base):
@@ -1737,7 +1737,8 @@ def test_every_whole_lot_is_complete_in_adjustment(base):
     assert q("SELECT qty FROM orders WHERE product_id=2 AND user_id=1") == 3
     with TestClient(main.app) as web:
         web.cookies.set(main.COOKIE, auth.open_session(1))
-        assert "2 × 2 kg = 14,00 €" in re.sub(r"\s+", " ", web.get("/").text)
+        html = re.sub(r"\s+", " ", web.get("/").text)
+        assert "✓ 2 lots complets</span>" in html and "2 × 2 kg = 14,00 €" in html
 
 
 def test_orderable_agrees_with_fill():
@@ -1760,7 +1761,7 @@ def test_full_lot_is_announced_while_ordering(base):
         html = web.post("/quantite", data={"product": 1, "qty": "7"}).text
         assert "Encore 2 kg pour un lot complet" in html and done(html) == ["0", "0"]
         html = web.post("/quantite", data={"product": 1, "qty": "9"}).text
-        assert "✓ Lot complet : 9 kg" in html and "le suivant est ouvert" in html and done(html) == ["9", "0"]
+        assert "✓ 1 lot complet !</span>" in html and 'data-cheer="✓ 1 lot complet !"' in html and "suivant ouvert" in html and done(html) == ["9", "0"]
         html = web.post("/quantite", data={"product": 1, "qty": "20"}).text
-        assert "✓ Lots complets : 18 kg" in html and "20/27 kg" in html and done(html) == ["18", "0"]
+        assert "✓ 2 lots complets !</span>" in html and 'data-cheer="✓ 2 lots complets !"' in html and "20/27 kg" in html and done(html) == ["18", "0"]
         assert done(web.post("/ajuster", data={"product": 2, "delta": 1}).text) == ["18", "0"]    # à l'unité : rien à fêter
