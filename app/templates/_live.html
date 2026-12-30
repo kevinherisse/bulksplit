@@ -1,3 +1,7 @@
+{# Deux carrés superposés ; la coche les remplace une fois le texte copié. #}
+{% macro copy_button(text, what) %}<button type="button" class="btn copy" data-variant="outline" data-size="icon" data-copy="{{ text }}" aria-label="Copier {{ what }}">
+  <svg class="i-copy" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M15 5.5V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h.5"/></svg>
+  <svg class="i-done" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5l5 5 10-11"/></svg></button>{% endmacro %}
 {% if error %}<div id="avis" class="alert notice" data-variant="destructive" role="alert"><strong>{{ error|colle }}</strong></div>
 {% elif notice %}<div id="avis" class="alert notice" role="status"><strong>{{ notice|colle }}</strong></div>{% endif %}
 {% if not c %}
@@ -63,12 +67,12 @@
       {% if config.IBAN or config.WERO_PHONE or not config.PAY_URL %}
       <details class="other" id="autres" {% if not config.PAY_URL %}open{% endif %}><summary class="btn" data-variant="outline">{{ 'Virement ou espèces' if not config.WERO_PHONE else 'Virement, Wero ou espèces' }}</summary>
       <dl class="pay">
-        <div><dt>Montant</dt><dd>{{ mine.total|euros }}</dd><button type="button" class="btn" data-variant="outline" data-size="sm" data-copy="{{ mine.total|nombre }}">Copier</button></div>
-        {% if config.IBAN %}<div><dt>Bénéficiaire</dt><dd>{{ config.IBAN_HOLDER }}</dd><button type="button" class="btn" data-variant="outline" data-size="sm" data-copy="{{ config.IBAN_HOLDER }}">Copier</button></div>
-        <div><dt>IBAN</dt><dd>{{ config.IBAN|iban }}</dd><button type="button" class="btn" data-variant="outline" data-size="sm" data-copy="{{ config.IBAN|replace(' ','') }}">Copier</button></div>
-        {% if config.BIC %}<div><dt>BIC (si ta banque le demande)</dt><dd>{{ config.BIC }}</dd><button type="button" class="btn" data-variant="outline" data-size="sm" data-copy="{{ config.BIC }}">Copier</button></div>{% endif %}{% endif %}
-        {% if config.WERO_PHONE %}<div><dt>Numéro pour Wero (dans l'appli de ta banque)</dt><dd>{{ config.WERO_PHONE }}</dd><button type="button" class="btn" data-variant="outline" data-size="sm" data-copy="{{ config.WERO_PHONE }}">Copier</button></div>{% endif %}
-        <div><dt>Référence à indiquer</dt><dd>{{ mine.reference }}</dd><button type="button" class="btn" data-variant="outline" data-size="sm" data-copy="{{ mine.reference }}">Copier</button></div>
+        <div><dt>Montant</dt><dd>{{ mine.total|euros }}</dd>{{ copy_button(mine.total|nombre, "le montant") }}</div>
+        {% if config.IBAN %}<div><dt>Bénéficiaire</dt><dd>{{ config.IBAN_HOLDER }}</dd>{{ copy_button(config.IBAN_HOLDER, "le bénéficiaire") }}</div>
+        <div><dt>IBAN</dt><dd>{{ config.IBAN|iban }}</dd>{{ copy_button(config.IBAN|replace(' ',''), "l'IBAN") }}</div>
+        {% if config.BIC %}<div><dt>BIC (si ta banque le demande)</dt><dd>{{ config.BIC }}</dd>{{ copy_button(config.BIC, "le BIC") }}</div>{% endif %}{% endif %}
+        {% if config.WERO_PHONE %}<div><dt>Numéro pour Wero (dans l'appli de ta banque)</dt><dd>{{ config.WERO_PHONE }}</dd>{{ copy_button(config.WERO_PHONE, "le numéro") }}</div>{% endif %}
+        <div><dt>Référence à indiquer</dt><dd>{{ mine.reference }}</dd>{{ copy_button(mine.reference, "la référence") }}</div>
       </dl>
       <p class="muted">En espèces, donne {{ mine.total|euros }} à {{ config.ORGANIZER }}.</p></details>{% endif %}
       <form method="post" action="/paye"><input type="hidden" name="cid" value="{{ c.id }}"><button class="btn" data-variant="secondary" name="paid" value="1">C'est fait, j'ai avancé l'argent</button></form>

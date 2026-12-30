@@ -44,6 +44,8 @@ progress{width:100%;height:1rem;accent-color:var(--fruit)}
 .acts{display:flex;gap:.375rem;align-items:center;flex-wrap:wrap}
 .pay{margin:1rem 0;display:grid;gap:.75rem}
 .pay div{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:.75rem}
+.btn.copy{width:2.75rem;height:2.75rem}
+.copy .i-done,.copy.done .i-copy{display:none}.copy.done .i-done{display:block}
 .pay dt{font-size:.875rem;color:var(--muted-foreground);grid-column:1/-1}.pay dd{margin:0;font-weight:600;overflow-wrap:anywhere}
 .notice{position:sticky;top:4.25rem;z-index:5}#avis{position:fixed;width:auto;inset:4.25rem 1rem auto;z-index:5;max-width:32rem;margin-inline:auto}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}

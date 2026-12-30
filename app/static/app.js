@@ -99,8 +99,8 @@ if (live) {
     if (pay) navigator.clipboard?.writeText(pay.dataset.copyRef).catch(() => {});  // et le lien s'ouvre
     const b = e.target.closest('[data-copy]');
     if (!b) return;
-    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copié'; shown = ''; hold = Date.now() + 2500; }
-    catch { b.textContent = 'Appuie longuement'; }
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.classList.add('done'); b.setAttribute('aria-label', 'Copié'); shown = ''; hold = Date.now() + 2500; }
+    catch { b.removeAttribute('data-size'); b.textContent = 'Appuie longuement'; }
   });
 }
 document.addEventListener('submit', e => {
